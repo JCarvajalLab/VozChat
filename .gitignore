@@ -9,6 +9,7 @@ secrets/
 # Entornos virtuales y Python
 venv/
 .venv/
+.venv-rvc/
 __pycache__/
 *.py[cod]
 *$py.class

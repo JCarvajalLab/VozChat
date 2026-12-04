@@ -20,8 +20,14 @@
   box-sizing: border-box;
 }
 
+html,
 body {
+  height: 100%;
   margin: 0;
+  overflow: hidden;
+}
+
+body {
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
   background: radial-gradient(circle at top right, rgba(99, 102, 241, 0.08), transparent 45%), var(--bg);
   color: var(--text);
@@ -42,9 +48,14 @@ body {
 }
 
 .app-shell {
-  max-width: 900px;
+  width: 100%;
+  max-width: 940px;
+  height: 100vh;
   margin: 0 auto;
   padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 /* Topbar */
@@ -192,6 +203,8 @@ body {
   grid-template-columns: 1.55fr 1fr;
   gap: 14px;
   align-items: stretch;
+  flex: 1;
+  min-height: 0;
 }
 
 .left-column {
@@ -471,7 +484,8 @@ input[type="range"] {
 .history-card {
   display: flex;
   flex-direction: column;
-  max-height: 440px;
+  min-height: 0;
+  max-height: 100%;
 }
 
 .hint {
