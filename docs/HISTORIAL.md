@@ -41,6 +41,11 @@
 
 ## 4. Registro cronológico de cambios
 
+### [2026-12-04] Mejora visual de interfaz (pre-v0.5)
+- **Qué se hizo:**
+  - Rediseño completo de `vozchat/web/` (`index.html`, `styles.css`, `app.js`) con paleta cálida, íconos SVG, pestañas `Escribir` / `Estado` y ventana compacta (`900x610` en `vozchat/__main__.py`) para que quepa sin scroll junto al juego.
+  - Verificado visualmente con `browser` a `900x610` (0 errores de consola/red) y `40/40` tests pasando (`pytest`).
+
 ### [2026-12-04] Iteración v0.4 — Voces personalizadas (RVC)
 - **Qué se hizo:**
   - Se documentó la evaluación técnica y política de uso responsable en `docs/EVALUACION_RVC.md` y se actualizó `voces/README.md`.

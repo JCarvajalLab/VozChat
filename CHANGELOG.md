@@ -5,6 +5,14 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+### Changed
+- **Mejora visual de interfaz (`vozchat/web/`, `vozchat/__main__.py`):**
+  - Rediseño moderno y compacto (`900x610` en `pywebview`, sin scroll innecesario) con paleta cálida (`#13151c` / `#1b1e28` / índigo `#6366f1` y teal `#14b8a6`).
+  - Navegación por pestañas (`Escribir` / `Estado`) en la barra superior para separar el Panel de estado de la vista de escritura.
+  - Ícono SVG de micrófono en marca y favicon, controles organizados y verificación visual con subagente `browser` sin errores.
+
+## [0.4.0] - 2026-12-04
+
 ### Added
 - **v0.4 — Voces personalizadas (evaluación e integración opcional RVC):**
   - Evaluación técnica y política de uso responsable en `docs/EVALUACION_RVC.md` y guía en `voces/README.md`.
