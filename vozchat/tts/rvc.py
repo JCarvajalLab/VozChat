@@ -67,9 +67,15 @@ def buscar_modelos_rvc(directorio: Path | None = None) -> list[ModeloRVC]:
         index_hermano = pth.with_suffix(".index")
         ruta_index = index_hermano if index_hermano.exists() else None
         if ruta_index is None:
-            indices = sorted(pth.parent.glob("*.index"))
-            if indices:
-                ruta_index = indices[0]
+            coincidentes = sorted(
+                i for i in pth.parent.glob("*.index") if nombre.lower() in i.stem.lower()
+            )
+            if coincidentes:
+                ruta_index = coincidentes[0]
+            elif pth.parent != base:
+                indices = sorted(pth.parent.glob("*.index"))
+                if indices:
+                    ruta_index = indices[0]
         modelos.append(ModeloRVC(nombre=nombre, ruta_pth=pth, ruta_index=ruta_index))
     return modelos
 
