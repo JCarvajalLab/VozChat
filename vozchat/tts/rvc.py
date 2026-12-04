@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import subprocess
 import tempfile
 import wave
 from dataclasses import dataclass
@@ -15,6 +16,8 @@ from vozchat.tts.edge import AudioGenerado, ErrorTTS
 
 _RAIZ_PROYECTO = Path(__file__).resolve().parent.parent.parent
 _CARPETA_VOCES = _RAIZ_PROYECTO / "voces"
+_WORKER_PYTHON = _RAIZ_PROYECTO / ".venv-rvc" / "Scripts" / "python.exe"
+_CUDA_WORKER_CACHE: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -33,20 +36,45 @@ def _importar_opcional(nombre: str) -> Any | None:
         return None
 
 
+def _worker_python() -> Path | None:
+    if _WORKER_PYTHON.exists():
+        return _WORKER_PYTHON
+    return None
+
+
 def rvc_backend_disponible() -> bool:
-    """Indica si rvc_python está instalado en el entorno actual."""
-    return _importar_opcional("rvc_python.infer") is not None
+    """Indica si rvc_python está instalado en el entorno actual o en .venv-rvc."""
+    return _importar_opcional("rvc_python.infer") is not None or _worker_python() is not None
 
 
 def gpu_cuda_disponible() -> bool:
     """Indica si PyTorch detecta una GPU NVIDIA con CUDA disponible."""
+    global _CUDA_WORKER_CACHE  # noqa: PLW0603
     torch = _importar_opcional("torch")
-    if torch is None:
+    if torch is not None:
+        try:
+            return bool(torch.cuda.is_available())
+        except Exception:  # noqa: BLE001
+            return False
+
+    worker = _worker_python()
+    if worker is None:
         return False
+    if _CUDA_WORKER_CACHE is not None:
+        return _CUDA_WORKER_CACHE
     try:
-        return bool(torch.cuda.is_available())
+        res = subprocess.run(
+            [str(worker), "-m", "vozchat.tts._rvc_worker", "--check-cuda"],
+            cwd=str(_RAIZ_PROYECTO),
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        _CUDA_WORKER_CACHE = res.returncode == 0 and res.stdout.strip() == "1"
     except Exception:  # noqa: BLE001
-        return False
+        _CUDA_WORKER_CACHE = False
+    return _CUDA_WORKER_CACHE
 
 
 def buscar_modelos_rvc(directorio: Path | None = None) -> list[ModeloRVC]:
@@ -132,27 +160,56 @@ def convertir_con_rvc(
         raise ErrorTTS(f"No se encontró el modelo RVC '{nombre_modelo}' en voces/.")
 
     modulo_rvc = _importar_opcional("rvc_python.infer")
-    if modulo_rvc is None:
+    worker = _worker_python()
+    if modulo_rvc is None and worker is None:
         raise ErrorTTS(
-            "RVC no está instalado. Instálalo opcionalmente con: pip install rvc-python"
+            "RVC no está instalado. Instálalo opcionalmente en .venv-rvc."
         )
 
     pitch_acotado = max(-12, min(12, int(pitch)))
-    dispositivo = "cuda:0" if gpu_cuda_disponible() else "cpu:0"
 
     try:
-        infer = modulo_rvc.RVCInference(device=dispositivo)
-        infer.load_model(
-            str(modelo.ruta_pth),
-            index_path=str(modelo.ruta_index) if modelo.ruta_index else "",
-        )
-        infer.set_params(f0up_key=pitch_acotado)
-
         with tempfile.TemporaryDirectory() as tmp:
             entrada_wav = Path(tmp) / "entrada.wav"
             salida_wav = Path(tmp) / "salida.wav"
             _guardar_wav_int16(entrada_wav, audio.muestras, audio.frecuencia)
-            infer.infer_file(str(entrada_wav), str(salida_wav))
+
+            if modulo_rvc is not None:
+                dispositivo = "cuda:0" if gpu_cuda_disponible() else "cpu:0"
+                infer = modulo_rvc.RVCInference(device=dispositivo)
+                infer.load_model(
+                    str(modelo.ruta_pth),
+                    index_path=str(modelo.ruta_index) if modelo.ruta_index else "",
+                )
+                infer.set_params(f0up_key=pitch_acotado)
+                infer.infer_file(str(entrada_wav), str(salida_wav))
+            else:
+                res = subprocess.run(
+                    [
+                        str(worker),
+                        "-m",
+                        "vozchat.tts._rvc_worker",
+                        "--model",
+                        str(modelo.ruta_pth),
+                        "--index",
+                        str(modelo.ruta_index) if modelo.ruta_index else "",
+                        "--pitch",
+                        str(pitch_acotado),
+                        "--input",
+                        str(entrada_wav),
+                        "--output",
+                        str(salida_wav),
+                    ],
+                    cwd=str(_RAIZ_PROYECTO),
+                    capture_output=True,
+                    text=True,
+                    timeout=60,
+                    check=False,
+                )
+                if res.returncode != 0:
+                    detalle = res.stderr.strip().splitlines()[-1] if res.stderr.strip() else "error desconocido"
+                    raise ErrorTTS(f"Error en worker RVC: {detalle}")
+
             if not salida_wav.exists():
                 raise ErrorTTS("RVC no generó el archivo de audio convertido.")
             return _leer_wav_float32(salida_wav)
