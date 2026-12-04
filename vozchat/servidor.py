@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 import secrets
-import threading
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -20,23 +21,30 @@ from vozchat.audio.dispositivos import (
     listar_dispositivos_salida,
 )
 from vozchat.audio.reproductor import (
-    ErrorReproduccion,
     calcular_nivel_audio,
-    detener_reproduccion,
-    reproducir_pcm,
 )
+from vozchat.cache import CacheAudio
+from vozchat.cola import ColaMensajes, ElementoCola
 from vozchat.config import Configuracion, LimitadorTasa, validar_texto
 from vozchat.diagnostico import ejecutar_diagnostico
+from vozchat.frases import cargar_frases_rapidas, guardar_frases_rapidas
 from vozchat.tts.edge import (
+    AudioGenerado,
     ErrorTTS,
     decodificar_mp3,
     listar_voces_espanol_async,
     sintetizar_mp3_async,
     verificar_edge_tts_async,
 )
+from vozchat.tts.piper import piper_disponible, sintetizar_piper_pcm
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
+RAIZ_DIR = Path(__file__).resolve().parent.parent
 FRASE_PRUEBA = "Hola, esto es VozChat"
+
+
+def _cache_habilitada_env() -> bool:
+    return os.getenv("VOZCHAT_CACHE_ENABLED", "true").strip().lower() not in ("0", "false", "no")
 
 
 @dataclass
@@ -50,13 +58,29 @@ class EstadoServidor:
     volumen: float = 1.0
     salida_id: int | None = None
     monitor_id: int | None = None
+    siempre_visible: bool = False
+    atajo_activo: bool = False
+    cache_dir: Path | None = field(default_factory=lambda: RAIZ_DIR / "cache")
+    frases_path: Path = field(default_factory=lambda: RAIZ_DIR / "cache" / "frases_rapidas.json")
+    on_top_callback: Callable[[bool], None] | None = None
     historial: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=30))
     voces_cache: list[dict[str, str]] | None = None
+    frases_rapidas: list[str] = field(init=False)
     limitador: LimitadorTasa = field(init=False)
+    cache: CacheAudio = field(init=False)
+    cola: ColaMensajes = field(init=False)
 
     def __post_init__(self) -> None:
         self.voz = self.config.default_voice
         self.limitador = LimitadorTasa(max_por_segundo=self.config.rate_limit_per_sec)
+        self.cache = CacheAudio(
+            habilitada=_cache_habilitada_env(),
+            directorio=self.cache_dir,
+        )
+        self.frases_rapidas = cargar_frases_rapidas(self.frases_path)
+        self.cola = ColaMensajes(
+            al_error=lambda exc: print(f"[VozChat audio] {exc}", flush=True)
+        )
         if self.salida_id is None:
             try:
                 cable = buscar_vb_cable(palabra_cable=self.config.cable_keyword)
@@ -81,6 +105,11 @@ class SolicitudConfig(BaseModel):
     monitor_id: int | None = None
     desactivar_monitor: bool = False
     usar_cable_input: bool = False
+    siempre_visible: bool | None = None
+
+
+class SolicitudFrases(BaseModel):
+    frases: list[str] = Field(..., max_length=20)
 
 
 def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
@@ -126,11 +155,13 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         else:
             tts_ok = True
 
+        piper_ok = piper_disponible()
         diagnostico = ejecutar_diagnostico(
             dispositivo_salida_id=estado_actual.salida_id,
             dispositivo_monitor_id=estado_actual.monitor_id,
             edge_tts_ok=tts_ok,
             dispositivos=dispositivos,
+            piper_ok=piper_ok,
         )
 
         return {
@@ -140,8 +171,15 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "volumen": estado_actual.volumen,
                 "salida_id": estado_actual.salida_id,
                 "monitor_id": estado_actual.monitor_id,
+                "siempre_visible": estado_actual.siempre_visible,
+                "atajo_activo": estado_actual.atajo_activo,
                 "max_text_length": estado_actual.config.max_text_length,
             },
+            "cola": {
+                "pendientes": estado_actual.cola.pendientes(),
+                "reproduciendo": estado_actual.cola.esta_reproduciendo(),
+            },
+            "frases_rapidas": list(estado_actual.frases_rapidas),
             "dispositivos": [
                 {
                     "indice": d.indice,
@@ -169,38 +207,56 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 ) from exc
         return {"voces": estado_actual.voces_cache}
 
+    async def _sintetizar_con_respaldo(
+        texto_limpio: str,
+        voz: str,
+        velocidad: float,
+    ) -> tuple[AudioGenerado, str, bool]:
+        clave_edge = estado_actual.cache.construir_clave("edge", voz, velocidad, texto_limpio)
+        en_cache = estado_actual.cache.obtener(clave_edge)
+        if en_cache is not None:
+            return en_cache, "edge", True
+
+        try:
+            mp3_bytes = await sintetizar_mp3_async(texto_limpio, voz=voz, velocidad=velocidad)
+            audio = decodificar_mp3(mp3_bytes)
+            estado_actual.cache.guardar(clave_edge, audio)
+            return audio, "edge", False
+        except (ValueError, ErrorTTS) as exc_edge:
+            if piper_disponible():
+                clave_piper = estado_actual.cache.construir_clave(
+                    "piper", "local", velocidad, texto_limpio
+                )
+                piper_cache = estado_actual.cache.obtener(clave_piper)
+                if piper_cache is not None:
+                    return piper_cache, "piper", True
+                audio = sintetizar_piper_pcm(texto_limpio, velocidad=velocidad)
+                estado_actual.cache.guardar(clave_piper, audio)
+                return audio, "piper", False
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=str(exc_edge),
+            ) from exc_edge
+
     async def _sintetizar_y_reproducir(
         texto_limpio: str,
         voz: str,
         velocidad: float,
         volumen: float,
-    ) -> float:
-        try:
-            mp3_bytes = await sintetizar_mp3_async(texto_limpio, voz=voz, velocidad=velocidad)
-            audio = decodificar_mp3(mp3_bytes)
-        except (ValueError, ErrorTTS) as exc:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=str(exc),
-            ) from exc
-
+    ) -> tuple[float, int, str, bool]:
+        audio, motor, desde_cache = await _sintetizar_con_respaldo(
+            texto_limpio, voz=voz, velocidad=velocidad
+        )
         nivel = calcular_nivel_audio(audio.muestras)
-
-        def _reproducir_en_hilo() -> None:
-            try:
-                reproducir_pcm(
-                    audio.muestras,
-                    frecuencia=audio.frecuencia,
-                    dispositivo=estado_actual.salida_id,
-                    bloquear=True,
-                    volumen=volumen,
-                    dispositivo_monitor=estado_actual.monitor_id,
-                )
-            except ErrorReproduccion as exc:
-                print(f"[VozChat audio] {exc}", flush=True)
-
-        threading.Thread(target=_reproducir_en_hilo, daemon=True).start()
-        return nivel
+        pendientes = estado_actual.cola.encolar(
+            ElementoCola(
+                audio=audio,
+                salida_id=estado_actual.salida_id,
+                volumen=volumen,
+                monitor_id=estado_actual.monitor_id,
+            )
+        )
+        return nivel, pendientes, motor, desde_cache
 
     @app.post("/api/hablar", dependencies=[Depends(verificar_token)])
     async def api_hablar(body: SolicitudHablar) -> dict[str, object]:
@@ -221,12 +277,14 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         velocidad = body.velocidad if body.velocidad is not None else estado_actual.velocidad
         volumen = body.volumen if body.volumen is not None else estado_actual.volumen
 
-        nivel = await _sintetizar_y_reproducir(texto_limpio, voz, velocidad, volumen)
+        nivel, pendientes, motor, desde_cache = await _sintetizar_y_reproducir(
+            texto_limpio, voz, velocidad, volumen
+        )
 
         entrada = {
             "id": secrets.token_hex(4),
             "texto": texto_limpio,
-            "voz": voz,
+            "voz": voz if motor == "edge" else "Piper (offline)",
             "hora": datetime.now().strftime("%H:%M:%S"),
         }
         clave_texto = texto_limpio.casefold()
@@ -240,26 +298,32 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         return {
             "ok": True,
             "nivel": nivel,
+            "pendientes": pendientes,
+            "motor": motor,
+            "desde_cache": desde_cache,
             "entrada": entrada,
             "historial": list(estado_actual.historial),
         }
 
     @app.post("/api/probar", dependencies=[Depends(verificar_token)])
     async def api_probar() -> dict[str, object]:
-        nivel = await _sintetizar_y_reproducir(
+        nivel, pendientes, motor, _ = await _sintetizar_y_reproducir(
             FRASE_PRUEBA,
             estado_actual.voz,
             estado_actual.velocidad,
             estado_actual.volumen,
         )
-        return {"ok": True, "nivel": nivel, "texto": FRASE_PRUEBA}
+        return {
+            "ok": True,
+            "nivel": nivel,
+            "pendientes": pendientes,
+            "motor": motor,
+            "texto": FRASE_PRUEBA,
+        }
 
     @app.post("/api/detener", dependencies=[Depends(verificar_token)])
     async def api_detener() -> dict[str, bool]:
-        try:
-            detener_reproduccion()
-        except ErrorReproduccion:
-            pass
+        estado_actual.cola.limpiar_y_detener()
         return {"ok": True}
 
     @app.post("/api/config", dependencies=[Depends(verificar_token)])
@@ -286,6 +350,14 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         elif body.monitor_id is not None:
             estado_actual.monitor_id = body.monitor_id
 
+        if body.siempre_visible is not None:
+            estado_actual.siempre_visible = body.siempre_visible
+            if estado_actual.on_top_callback is not None:
+                try:
+                    estado_actual.on_top_callback(body.siempre_visible)
+                except Exception:  # noqa: BLE001
+                    pass
+
         return {
             "ok": True,
             "config": {
@@ -294,8 +366,20 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "volumen": estado_actual.volumen,
                 "salida_id": estado_actual.salida_id,
                 "monitor_id": estado_actual.monitor_id,
+                "siempre_visible": estado_actual.siempre_visible,
             },
         }
+
+    @app.get("/api/frases", dependencies=[Depends(verificar_token)])
+    async def api_obtener_frases() -> dict[str, list[str]]:
+        return {"frases": list(estado_actual.frases_rapidas)}
+
+    @app.put("/api/frases", dependencies=[Depends(verificar_token)])
+    async def api_guardar_frases(body: SolicitudFrases) -> dict[str, object]:
+        estado_actual.frases_rapidas = guardar_frases_rapidas(
+            estado_actual.frases_path, body.frases
+        )
+        return {"ok": True, "frases": list(estado_actual.frases_rapidas)}
 
     @app.delete("/api/historial", dependencies=[Depends(verificar_token)])
     async def api_limpiar_historial() -> dict[str, bool]:

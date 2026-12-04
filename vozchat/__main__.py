@@ -11,6 +11,7 @@ import time
 
 import uvicorn
 
+from vozchat.atajos import GestorAtajoGlobal
 from vozchat.audio.dispositivos import (
     VBCableNoEncontradoError,
     listar_dispositivos_salida,
@@ -170,15 +171,31 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
         hilo.join()
         return 0
 
-    webview.create_window(
+    ventana = webview.create_window(
         "VozChat — Habla por VB-Cable",
         url,
         width=980,
-        height=700,
+        height=740,
         min_size=(760, 560),
+        on_top=estado.siempre_visible,
     )
-    webview.start()
-    servidor.should_exit = True
+    estado.on_top_callback = lambda val: setattr(ventana, "on_top", bool(val))
+
+    def _enfocar_ventana() -> None:
+        try:
+            ventana.restore()
+            ventana.show()
+            ventana.evaluate_js("document.getElementById('texto-input')?.focus()")
+        except Exception:  # noqa: BLE001
+            pass
+
+    atajo = GestorAtajoGlobal(_enfocar_ventana)
+    estado.atajo_activo = atajo.iniciar()
+    try:
+        webview.start()
+    finally:
+        atajo.detener()
+        servidor.should_exit = True
     return 0
 
 
