@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import importlib
+import json
 import subprocess
 import tempfile
+import threading
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +20,8 @@ _RAIZ_PROYECTO = Path(__file__).resolve().parent.parent.parent
 _CARPETA_VOCES = _RAIZ_PROYECTO / "voces"
 _WORKER_PYTHON = _RAIZ_PROYECTO / ".venv-rvc" / "Scripts" / "python.exe"
 _CUDA_WORKER_CACHE: bool | None = None
+_WORKER_LOCK = threading.Lock()
+_WORKER_PROC: subprocess.Popen[str] | None = None
 
 
 @dataclass(frozen=True)
@@ -147,6 +151,58 @@ def _leer_wav_float32(ruta: Path) -> AudioGenerado:
     return AudioGenerado(muestras=datos, frecuencia=frecuencia)
 
 
+def _inferir_con_worker_persistente(
+    worker: Path,
+    modelo: ModeloRVC,
+    pitch: int,
+    entrada_wav: Path,
+    salida_wav: Path,
+) -> None:
+    """Mantiene vivo el proceso de .venv-rvc para que el modelo quede cargado en GPU."""
+    global _WORKER_PROC  # noqa: PLW0603
+    peticion = json.dumps(
+        {
+            "model": str(modelo.ruta_pth),
+            "index": str(modelo.ruta_index) if modelo.ruta_index else "",
+            "pitch": pitch,
+            "input": str(entrada_wav),
+            "output": str(salida_wav),
+        }
+    )
+
+    with _WORKER_LOCK:
+        if _WORKER_PROC is None or _WORKER_PROC.poll() is not None:
+            _WORKER_PROC = subprocess.Popen(
+                [str(worker), "-m", "vozchat.tts._rvc_worker", "--serve"],
+                cwd=str(_RAIZ_PROYECTO),
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                bufsize=1,
+            )
+
+        assert _WORKER_PROC.stdin is not None
+        assert _WORKER_PROC.stdout is not None
+        try:
+            _WORKER_PROC.stdin.write(peticion + "\n")
+            _WORKER_PROC.stdin.flush()
+            respuesta_raw = _WORKER_PROC.stdout.readline()
+        except Exception as exc:  # noqa: BLE001
+            _WORKER_PROC.kill()
+            _WORKER_PROC = None
+            raise ErrorTTS(f"Error de comunicación con worker RVC: {exc}") from exc
+
+        if not respuesta_raw:
+            _WORKER_PROC.kill()
+            _WORKER_PROC = None
+            raise ErrorTTS("El worker RVC cerró inesperadamente.")
+
+        respuesta = json.loads(respuesta_raw)
+        if not respuesta.get("ok"):
+            raise ErrorTTS(f"Error en worker RVC: {respuesta.get('error', 'desconocido')}")
+
+
 def convertir_con_rvc(
     audio: AudioGenerado,
     nombre_modelo: str,
@@ -184,31 +240,10 @@ def convertir_con_rvc(
                 infer.set_params(f0up_key=pitch_acotado)
                 infer.infer_file(str(entrada_wav), str(salida_wav))
             else:
-                res = subprocess.run(
-                    [
-                        str(worker),
-                        "-m",
-                        "vozchat.tts._rvc_worker",
-                        "--model",
-                        str(modelo.ruta_pth),
-                        "--index",
-                        str(modelo.ruta_index) if modelo.ruta_index else "",
-                        "--pitch",
-                        str(pitch_acotado),
-                        "--input",
-                        str(entrada_wav),
-                        "--output",
-                        str(salida_wav),
-                    ],
-                    cwd=str(_RAIZ_PROYECTO),
-                    capture_output=True,
-                    text=True,
-                    timeout=60,
-                    check=False,
+                assert worker is not None
+                _inferir_con_worker_persistente(
+                    worker, modelo, pitch_acotado, entrada_wav, salida_wav
                 )
-                if res.returncode != 0:
-                    detalle = res.stderr.strip().splitlines()[-1] if res.stderr.strip() else "error desconocido"
-                    raise ErrorTTS(f"Error en worker RVC: {detalle}")
 
             if not salida_wav.exists():
                 raise ErrorTTS("RVC no generó el archivo de audio convertido.")

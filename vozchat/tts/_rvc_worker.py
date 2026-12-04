@@ -3,12 +3,58 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
+
+
+def _cargar_rvc(torch_mod):
+    _orig_torch_load = torch_mod.load
+
+    def _torch_load_compat(*t_args, **t_kwargs):
+        t_kwargs.setdefault("weights_only", False)
+        return _orig_torch_load(*t_args, **t_kwargs)
+
+    torch_mod.load = _torch_load_compat  # type: ignore[assignment]
+    from rvc_python.infer import RVCInference  # noqa: PLC0415
+
+    return RVCInference
+
+
+def _servir_persistente(RVCInference, dispositivo: str) -> int:
+    """Mantiene RVC y el modelo cargados en GPU leyendo peticiones JSON por stdin."""
+    canal_json = sys.stdout
+    sys.stdout = sys.stderr
+    infer = RVCInference(device=dispositivo)
+    modelo_actual: tuple[str, str] | None = None
+
+    for linea in sys.stdin:
+        linea = linea.strip()
+        if not linea:
+            continue
+        try:
+            req = json.loads(linea)
+            modelo = str(req["model"])
+            index = str(req.get("index", ""))
+            pitch = max(-12, min(12, int(req.get("pitch", 0))))
+
+            if modelo_actual != (modelo, index):
+                infer.load_model(modelo, index_path=index)
+                modelo_actual = (modelo, index)
+
+            infer.set_params(f0up_key=pitch)
+            infer.infer_file(str(req["input"]), str(req["output"]))
+            canal_json.write(json.dumps({"ok": True}) + "\n")
+            canal_json.flush()
+        except Exception as exc:  # noqa: BLE001
+            canal_json.write(json.dumps({"ok": False, "error": str(exc)}) + "\n")
+            canal_json.flush()
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check-cuda", action="store_true")
+    parser.add_argument("--serve", action="store_true")
     parser.add_argument("--model", default="")
     parser.add_argument("--index", default="")
     parser.add_argument("--pitch", type=int, default=0)
@@ -22,17 +68,12 @@ def main(argv: list[str] | None = None) -> int:
         print("1" if torch.cuda.is_available() else "0")
         return 0
 
-    _orig_torch_load = torch.load
-
-    def _torch_load_compat(*t_args, **t_kwargs):
-        t_kwargs.setdefault("weights_only", False)
-        return _orig_torch_load(*t_args, **t_kwargs)
-
-    torch.load = _torch_load_compat  # type: ignore[assignment]
-
-    from rvc_python.infer import RVCInference  # noqa: PLC0415
-
+    RVCInference = _cargar_rvc(torch)
     dispositivo = "cuda:0" if torch.cuda.is_available() else "cpu:0"
+
+    if args.serve:
+        return _servir_persistente(RVCInference, dispositivo)
+
     infer = RVCInference(device=dispositivo)
     infer.load_model(args.model, index_path=args.index)
     infer.set_params(f0up_key=max(-12, min(12, args.pitch)))
