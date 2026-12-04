@@ -30,6 +30,7 @@ def ejecutar_diagnostico(
     dispositivo_monitor_id: int | None,
     edge_tts_ok: bool,
     dispositivos: list[DispositivoAudio] | None = None,
+    piper_ok: bool = False,
 ) -> dict[str, object]:
     """Evalúa el estado de VB-Cable, salida, motor de voz y monitoreo."""
     lista = listar_dispositivos_salida() if dispositivos is None else dispositivos
@@ -100,12 +101,22 @@ def ejecutar_diagnostico(
         )
 
     if edge_tts_ok:
+        extra = " (respaldo offline Piper listo)" if piper_ok else ""
         items.append(
             ItemDiagnostico(
                 id="motor_tts",
                 titulo="Motor de voz",
                 estado="verde",
-                mensaje="Edge TTS responde correctamente.",
+                mensaje=f"Edge TTS responde correctamente{extra}.",
+            )
+        )
+    elif piper_ok:
+        items.append(
+            ItemDiagnostico(
+                id="motor_tts",
+                titulo="Motor de voz",
+                estado="amarillo",
+                mensaje="Sin internet: usando voz offline (Piper).",
             )
         )
     else:
@@ -114,7 +125,7 @@ def ejecutar_diagnostico(
                 id="motor_tts",
                 titulo="Motor de voz",
                 estado="rojo",
-                mensaje="Edge TTS no responde (revisa tu conexión a internet).",
+                mensaje="Edge TTS no responde y no hay modelo Piper (.onnx) en voces/.",
             )
         )
 
