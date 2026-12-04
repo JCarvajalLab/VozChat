@@ -330,6 +330,17 @@ button:focus-visible {
   color: var(--text);
 }
 
+.rvc-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.rvc-row select {
+  flex: 1;
+  min-width: 0;
+}
+
 select {
   padding: 8px 10px;
   border-radius: 8px;

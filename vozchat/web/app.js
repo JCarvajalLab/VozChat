@@ -15,6 +15,9 @@
   const valVolumen = document.getElementById("val-volumen");
   const selectMonitor = document.getElementById("select-monitor");
   const selectRvc = document.getElementById("select-rvc");
+  const btnAgregarVoz = document.getElementById("btn-agregar-voz");
+  const btnAbrirVoces = document.getElementById("btn-abrir-voces");
+  const inputSubirVoz = document.getElementById("input-subir-voz");
   const rangePitch = document.getElementById("range-pitch");
   const valPitch = document.getElementById("val-pitch");
   const chkSiempreVisible = document.getElementById("chk-siempre-visible");
@@ -415,6 +418,45 @@
       ),
     });
     await cargarEstado(false);
+  });
+
+  btnAgregarVoz.addEventListener("click", () => {
+    inputSubirVoz.click();
+  });
+
+  inputSubirVoz.addEventListener("change", async () => {
+    const archivos = Array.from(inputSubirVoz.files || []);
+    if (archivos.length === 0) return;
+    try {
+      mostrarFeedback(`Importando ${archivos.length} archivo(s) a voces/...`);
+      for (const archivo of archivos) {
+        const resp = await fetch("/api/voces/importar", {
+          method: "POST",
+          headers: {
+            "X-VozChat-Token": token,
+            "X-Archivo-Nombre": archivo.name,
+          },
+          body: archivo,
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error(data.detail || `Error al importar ${archivo.name}`);
+        }
+      }
+      inputSubirVoz.value = "";
+      await cargarEstado(false);
+      mostrarFeedback("Voz agregada a voces/ correctamente.");
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  });
+
+  btnAbrirVoces.addEventListener("click", async () => {
+    try {
+      await api("/api/voces/abrir-carpeta", { method: "POST" });
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
   });
 
   rangePitch.addEventListener("input", () => {

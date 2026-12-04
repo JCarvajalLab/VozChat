@@ -96,7 +96,7 @@ def test_servidor_configura_y_usa_rvc_con_cache(monkeypatch, tmp_path):
     )
     llamadas_rvc = []
 
-    def fake_convertir(audio, nombre_modelo, pitch=0):
+    def fake_convertir(audio, nombre_modelo, pitch=0, directorio=None):
         llamadas_rvc.append((nombre_modelo, pitch))
         return AudioGenerado(np.ones(50, dtype=np.float32) * 0.3, 24000)
 
@@ -118,3 +118,24 @@ def test_servidor_configura_y_usa_rvc_con_cache(monkeypatch, tmp_path):
     assert r1.json()["desde_cache"] is False
     assert r2.json()["desde_cache"] is True
     assert len(llamadas_rvc) == 1
+
+
+def test_importar_voz_valida_extension_y_guarda_en_voces(monkeypatch, tmp_path):
+    client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
+    headers = {"X-VozChat-Token": estado.token}
+
+    malo = client.post(
+        "/api/voces/importar",
+        headers={**headers, "X-Archivo-Nombre": "../../evil.exe"},
+        content=b"123",
+    )
+    assert malo.status_code == 400
+
+    ok = client.post(
+        "/api/voces/importar",
+        headers={**headers, "X-Archivo-Nombre": "mi_voz.pth"},
+        content=b"modelo-simulado",
+    )
+    assert ok.status_code == 200
+    assert ok.json()["archivo"] == "mi_voz.pth"
+    assert (tmp_path / "voces" / "mi_voz.pth").exists()

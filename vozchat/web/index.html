@@ -95,9 +95,14 @@
 
           <div class="control-group">
             <label for="select-rvc">Voz personalizada (RVC)</label>
-            <select id="select-rvc">
-              <option value="">Desactivada (voz base)</option>
-            </select>
+            <div class="rvc-row">
+              <select id="select-rvc">
+                <option value="">Desactivada (voz base)</option>
+              </select>
+              <button id="btn-agregar-voz" class="btn btn-secondary btn-sm" type="button" title="Importar archivo .pth, .index o .onnx">+ Agregar voz</button>
+              <button id="btn-abrir-voces" class="btn btn-ghost btn-sm" type="button" title="Abrir carpeta voces/ en el Explorador">Carpeta</button>
+              <input id="input-subir-voz" type="file" accept=".pth,.index,.onnx,.json" multiple class="hidden">
+            </div>
           </div>
 
           <div class="control-group">
