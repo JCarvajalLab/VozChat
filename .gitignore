@@ -34,6 +34,7 @@ voces/*
 dist/
 build/
 *.spec
+!VozChat.spec
 
 # Sistema operativo y editores
 .DS_Store
