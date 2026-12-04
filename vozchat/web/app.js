@@ -4,6 +4,7 @@
 
   const textoInput = document.getElementById("texto-input");
   const contador = document.getElementById("contador-caracteres");
+  const badgeCola = document.getElementById("badge-cola");
   const btnHablar = document.getElementById("btn-hablar");
   const btnDetener = document.getElementById("btn-detener");
   const feedback = document.getElementById("feedback-msg");
@@ -13,6 +14,13 @@
   const rangeVolumen = document.getElementById("range-volumen");
   const valVolumen = document.getElementById("val-volumen");
   const selectMonitor = document.getElementById("select-monitor");
+  const chkSiempreVisible = document.getElementById("chk-siempre-visible");
+  const badgeAtajo = document.getElementById("badge-atajo");
+  const listaFrases = document.getElementById("lista-frases");
+  const btnEditarFrases = document.getElementById("btn-editar-frases");
+  const editorFrases = document.getElementById("editor-frases");
+  const inputNuevaFrase = document.getElementById("input-nueva-frase");
+  const btnAgregarFrase = document.getElementById("btn-agregar-frase");
   const listaHistorial = document.getElementById("lista-historial");
   const btnLimpiarHistorial = document.getElementById("btn-limpiar-historial");
   const listaDiag = document.getElementById("lista-diagnostico");
@@ -27,6 +35,8 @@
   const panelEstado = document.getElementById("panel-estado");
 
   let maxCaracteres = 500;
+  let frasesRapidas = [];
+  let editandoFrases = false;
 
   async function api(ruta, opciones = {}) {
     const headers = {
@@ -49,6 +59,50 @@
 
   function actualizarContador() {
     contador.textContent = `${textoInput.value.length} / ${maxCaracteres}`;
+  }
+
+  function actualizarColaBadge(pendientes) {
+    if (pendientes > 0) {
+      badgeCola.textContent = `En cola: ${pendientes}`;
+      badgeCola.classList.remove("hidden");
+    } else {
+      badgeCola.classList.add("hidden");
+    }
+  }
+
+  function renderFrases() {
+    listaFrases.innerHTML = "";
+    for (let i = 0; i < frasesRapidas.length; i++) {
+      const frase = frasesRapidas[i];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "quick-chip";
+      btn.textContent = frase;
+
+      if (editandoFrases) {
+        const x = document.createElement("span");
+        x.className = "quick-chip-remove";
+        x.textContent = "×";
+        btn.appendChild(x);
+        btn.title = "Quitar frase rápida";
+        btn.addEventListener("click", async () => {
+          const nuevas = frasesRapidas.filter((_, idx) => idx !== i);
+          await guardarFrases(nuevas);
+        });
+      } else {
+        btn.addEventListener("click", () => enviarTexto(frase));
+      }
+      listaFrases.appendChild(btn);
+    }
+  }
+
+  async function guardarFrases(nuevas) {
+    const data = await api("/api/frases", {
+      method: "PUT",
+      body: JSON.stringify({ frases: nuevas }),
+    });
+    frasesRapidas = data.frases || [];
+    renderFrases();
   }
 
   function renderHistorial(items) {
@@ -91,7 +145,7 @@
       alertaCriticaTexto.textContent = rojo ? rojo.mensaje : "Hay un problema de audio.";
     } else if (tieneAmarillo) {
       btnEstadoPill.classList.add("status-amarillo");
-      estadoPillTexto.textContent = "Salida alternativa";
+      estadoPillTexto.textContent = "Modo alternativo";
       alertaCritica.classList.add("hidden");
     } else {
       btnEstadoPill.classList.add("status-verde");
@@ -197,6 +251,15 @@
     const volPct = Math.round(data.config.volumen * 100);
     rangeVolumen.value = String(volPct);
     valVolumen.textContent = `${volPct}%`;
+    chkSiempreVisible.checked = Boolean(data.config.siempre_visible);
+    badgeAtajo.classList.toggle("activo", Boolean(data.config.atajo_activo));
+
+    frasesRapidas = data.frases_rapidas || [];
+    renderFrases();
+
+    if (data.cola) {
+      actualizarColaBadge(data.cola.pendientes || 0);
+    }
 
     renderMonitor(data.dispositivos, data.config.monitor_id);
     renderDiagnostico(data.diagnostico);
@@ -213,7 +276,7 @@
       return;
     }
     try {
-      mostrarFeedback("Generando voz...");
+      mostrarFeedback("Preparando voz...");
       const data = await api("/api/hablar", {
         method: "POST",
         body: JSON.stringify({ texto }),
@@ -223,7 +286,10 @@
         actualizarContador();
       }
       renderHistorial(data.historial);
-      mostrarFeedback("Reproduciendo por VB-Cable.");
+      actualizarColaBadge(data.pendientes || 0);
+      const origen = data.desde_cache ? " (caché)" : "";
+      const motor = data.motor === "piper" ? " [Piper offline]" : "";
+      mostrarFeedback(`En cola / reproduciendo${motor}${origen}.`);
     } catch (err) {
       mostrarFeedback(err.message, true);
     }
@@ -240,7 +306,36 @@
   btnHablar.addEventListener("click", () => enviarTexto());
   btnDetener.addEventListener("click", async () => {
     await api("/api/detener", { method: "POST" });
-    mostrarFeedback("Reproducción detenida.");
+    actualizarColaBadge(0);
+    mostrarFeedback("Reproducción y cola detenidas.");
+  });
+
+  btnEditarFrases.addEventListener("click", () => {
+    editandoFrases = !editandoFrases;
+    btnEditarFrases.textContent = editandoFrases ? "Listo" : "Editar frases";
+    editorFrases.classList.toggle("hidden", !editandoFrases);
+    renderFrases();
+  });
+
+  btnAgregarFrase.addEventListener("click", async () => {
+    const nueva = inputNuevaFrase.value.trim();
+    if (!nueva) return;
+    await guardarFrases([...frasesRapidas, nueva]);
+    inputNuevaFrase.value = "";
+  });
+
+  inputNuevaFrase.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      btnAgregarFrase.click();
+    }
+  });
+
+  chkSiempreVisible.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ siempre_visible: chkSiempreVisible.checked }),
+    });
   });
 
   selectVoz.addEventListener("change", async () => {

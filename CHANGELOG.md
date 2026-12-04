@@ -6,6 +6,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **v0.3 — Comodidad:**
+  - Frases rápidas editables con persistencia local (`vozchat/frases.py`, `GET/PUT /api/frases`).
+  - Cola secuencial FIFO de mensajes (`vozchat/cola.py`) para evitar solapamientos al escribir rápido, con limpieza inmediata al pulsar Detener.
+  - Caché de audio en memoria y disco (`vozchat/cache.py`) por SHA-256 para frases repetidas o rápidas.
+  - Respaldo TTS offline con `piper-tts` (`vozchat/tts/piper.py`) cuando Edge TTS no responde y hay modelos `.onnx` en `voces/`, reflejado en amarillo en el Panel de estado.
+  - Modo **Siempre visible** (`on_top`) y atajo global `Ctrl+Shift+Espacio` en Windows (`vozchat/atajos.py`) mediante `RegisterHotKey`.
+  - 35 pruebas automatizadas (`pytest`) en verde.
+
+## [0.2.0] - 2026-12-04
+
+### Added
 - **v0.2 — MVP + Panel de estado:**
   - Servidor local FastAPI en `127.0.0.1` con autenticación por token aleatorio de sesión (`X-VozChat-Token`), sin CORS abierto (`vozchat/servidor.py`).
   - Ventana propia con `pywebview` como punto de entrada por defecto en `vozchat/__main__.py` (manteniendo `--cli`, `--web`, `--texto` y `--probar`).
