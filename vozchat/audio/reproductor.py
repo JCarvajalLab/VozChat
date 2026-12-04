@@ -44,6 +44,15 @@ def calcular_nivel_audio(muestras: np.ndarray) -> float:
     return round(min(1.0, rms * 3.0), 3)
 
 
+def _preparar_estereo(datos: np.ndarray) -> np.ndarray:
+    """Convierte audio mono 1D a estéreo contiguo float32 para compatibilidad con DirectSound."""
+    if datos.ndim == 1:
+        return np.ascontiguousarray(np.column_stack((datos, datos)), dtype=np.float32)
+    if datos.shape[1] == 1:
+        return np.ascontiguousarray(np.repeat(datos, 2, axis=1), dtype=np.float32)
+    return np.ascontiguousarray(datos, dtype=np.float32)
+
+
 def _reproducir_en_stream(
     audio_sd: Any,
     datos: np.ndarray,
@@ -52,22 +61,23 @@ def _reproducir_en_stream(
     evento_detener: threading.Event,
 ) -> None:
     """Escribe audio en bloques en un OutputStream para poder detenerlo de inmediato."""
-    canales = 1 if datos.ndim == 1 else datos.shape[1]
+    estereo = _preparar_estereo(datos)
     bloque = 1024
     posicion = 0
 
     with audio_sd.OutputStream(
         samplerate=frecuencia,
         device=dispositivo,
-        channels=canales,
+        channels=2,
         dtype="float32",
+        latency="low",
     ) as stream:
-        while posicion < len(datos) and not evento_detener.is_set():
-            trozo = datos[posicion : posicion + bloque]
-            if trozo.ndim == 1:
-                trozo = trozo.reshape(-1, 1)
+        while posicion < len(estereo) and not evento_detener.is_set():
+            trozo = estereo[posicion : posicion + bloque]
             stream.write(trozo)
             posicion += bloque
+        if not evento_detener.is_set():
+            evento_detener.wait(0.18)
 
 
 def reproducir_pcm(

@@ -196,8 +196,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                     volumen=volumen,
                     dispositivo_monitor=estado_actual.monitor_id,
                 )
-            except ErrorReproduccion:
-                pass
+            except ErrorReproduccion as exc:
+                print(f"[VozChat audio] {exc}", flush=True)
 
         threading.Thread(target=_reproducir_en_hilo, daemon=True).start()
         return nivel
