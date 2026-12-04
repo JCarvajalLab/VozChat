@@ -11,6 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 
+from anyio import to_thread
 from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
@@ -37,6 +38,7 @@ from vozchat.tts.edge import (
     verificar_edge_tts_async,
 )
 from vozchat.tts.piper import piper_disponible, sintetizar_piper_pcm
+from vozchat.tts.rvc import convertir_con_rvc, estado_rvc
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 RAIZ_DIR = Path(__file__).resolve().parent.parent
@@ -58,6 +60,8 @@ class EstadoServidor:
     volumen: float = 1.0
     salida_id: int | None = None
     monitor_id: int | None = None
+    modelo_rvc: str | None = None
+    pitch_rvc: int = 0
     siempre_visible: bool = False
     atajo_activo: bool = False
     cache_dir: Path | None = field(default_factory=lambda: RAIZ_DIR / "cache")
@@ -106,6 +110,9 @@ class SolicitudConfig(BaseModel):
     desactivar_monitor: bool = False
     usar_cable_input: bool = False
     siempre_visible: bool | None = None
+    modelo_rvc: str | None = None
+    desactivar_rvc: bool = False
+    pitch_rvc: int | None = Field(default=None, ge=-12, le=12)
 
 
 class SolicitudFrases(BaseModel):
@@ -156,12 +163,14 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             tts_ok = True
 
         piper_ok = piper_disponible()
+        rvc_info = estado_rvc()
         diagnostico = ejecutar_diagnostico(
             dispositivo_salida_id=estado_actual.salida_id,
             dispositivo_monitor_id=estado_actual.monitor_id,
             edge_tts_ok=tts_ok,
             dispositivos=dispositivos,
             piper_ok=piper_ok,
+            rvc_info=rvc_info,
         )
 
         return {
@@ -171,10 +180,13 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "volumen": estado_actual.volumen,
                 "salida_id": estado_actual.salida_id,
                 "monitor_id": estado_actual.monitor_id,
+                "modelo_rvc": estado_actual.modelo_rvc,
+                "pitch_rvc": estado_actual.pitch_rvc,
                 "siempre_visible": estado_actual.siempre_visible,
                 "atajo_activo": estado_actual.atajo_activo,
                 "max_text_length": estado_actual.config.max_text_length,
             },
+            "rvc": rvc_info,
             "cola": {
                 "pendientes": estado_actual.cola.pendientes(),
                 "reproduciendo": estado_actual.cola.esta_reproduciendo(),
@@ -212,31 +224,61 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         voz: str,
         velocidad: float,
     ) -> tuple[AudioGenerado, str, bool]:
-        clave_edge = estado_actual.cache.construir_clave("edge", voz, velocidad, texto_limpio)
-        en_cache = estado_actual.cache.obtener(clave_edge)
-        if en_cache is not None:
-            return en_cache, "edge", True
+        modelo_rvc = estado_actual.modelo_rvc
+        pitch_rvc = estado_actual.pitch_rvc
 
-        try:
-            mp3_bytes = await sintetizar_mp3_async(texto_limpio, voz=voz, velocidad=velocidad)
-            audio = decodificar_mp3(mp3_bytes)
-            estado_actual.cache.guardar(clave_edge, audio)
-            return audio, "edge", False
-        except (ValueError, ErrorTTS) as exc_edge:
-            if piper_disponible():
-                clave_piper = estado_actual.cache.construir_clave(
-                    "piper", "local", velocidad, texto_limpio
+        if modelo_rvc:
+            clave_rvc = estado_actual.cache.construir_clave(
+                f"rvc:{modelo_rvc}:{pitch_rvc}", voz, velocidad, texto_limpio
+            )
+            rvc_cache = estado_actual.cache.obtener(clave_rvc)
+            if rvc_cache is not None:
+                return rvc_cache, "rvc", True
+
+        clave_edge = estado_actual.cache.construir_clave("edge", voz, velocidad, texto_limpio)
+        audio_base = estado_actual.cache.obtener(clave_edge)
+        motor = "edge"
+        desde_cache = audio_base is not None
+
+        if audio_base is None:
+            try:
+                mp3_bytes = await sintetizar_mp3_async(texto_limpio, voz=voz, velocidad=velocidad)
+                audio_base = decodificar_mp3(mp3_bytes)
+                estado_actual.cache.guardar(clave_edge, audio_base)
+            except (ValueError, ErrorTTS) as exc_edge:
+                if piper_disponible():
+                    clave_piper = estado_actual.cache.construir_clave(
+                        "piper", "local", velocidad, texto_limpio
+                    )
+                    audio_base = estado_actual.cache.obtener(clave_piper)
+                    desde_cache = audio_base is not None
+                    if audio_base is None:
+                        audio_base = sintetizar_piper_pcm(texto_limpio, velocidad=velocidad)
+                        estado_actual.cache.guardar(clave_piper, audio_base)
+                    motor = "piper"
+                else:
+                    raise HTTPException(
+                        status_code=status.HTTP_502_BAD_GATEWAY,
+                        detail=str(exc_edge),
+                    ) from exc_edge
+
+        if modelo_rvc:
+            try:
+                audio_rvc = await to_thread.run_sync(
+                    convertir_con_rvc, audio_base, modelo_rvc, pitch_rvc
                 )
-                piper_cache = estado_actual.cache.obtener(clave_piper)
-                if piper_cache is not None:
-                    return piper_cache, "piper", True
-                audio = sintetizar_piper_pcm(texto_limpio, velocidad=velocidad)
-                estado_actual.cache.guardar(clave_piper, audio)
-                return audio, "piper", False
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=str(exc_edge),
-            ) from exc_edge
+            except ErrorTTS as exc_rvc:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=str(exc_rvc),
+                ) from exc_rvc
+            clave_rvc = estado_actual.cache.construir_clave(
+                f"rvc:{modelo_rvc}:{pitch_rvc}", voz, velocidad, texto_limpio
+            )
+            estado_actual.cache.guardar(clave_rvc, audio_rvc)
+            return audio_rvc, "rvc", False
+
+        return audio_base, motor, desde_cache
 
     async def _sintetizar_y_reproducir(
         texto_limpio: str,
@@ -358,6 +400,14 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 except Exception:  # noqa: BLE001
                     pass
 
+        if body.desactivar_rvc:
+            estado_actual.modelo_rvc = None
+        elif body.modelo_rvc is not None:
+            estado_actual.modelo_rvc = body.modelo_rvc.strip() or None
+
+        if body.pitch_rvc is not None:
+            estado_actual.pitch_rvc = body.pitch_rvc
+
         return {
             "ok": True,
             "config": {
@@ -366,6 +416,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "volumen": estado_actual.volumen,
                 "salida_id": estado_actual.salida_id,
                 "monitor_id": estado_actual.monitor_id,
+                "modelo_rvc": estado_actual.modelo_rvc,
+                "pitch_rvc": estado_actual.pitch_rvc,
                 "siempre_visible": estado_actual.siempre_visible,
             },
         }
