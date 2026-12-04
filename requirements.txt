@@ -7,3 +7,4 @@ opentelemetry-api>=1.44.0,<1.46.0
 uvicorn>=0.32.0
 pywebview>=5.3
 httpx>=0.28.0
+piper-tts>=1.9.0
