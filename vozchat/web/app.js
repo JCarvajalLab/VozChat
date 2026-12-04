@@ -153,10 +153,12 @@
     selectMonitor.appendChild(optOff);
 
     for (const dev of dispositivos) {
-      if (dev.es_vb_cable) continue;
+      if (dev.es_vb_cable || dev.es_virtual) continue;
       const opt = document.createElement("option");
       opt.value = String(dev.indice);
-      opt.textContent = dev.nombre;
+      opt.textContent = dev.es_predeterminado
+        ? `${dev.nombre} (Principal de Windows)`
+        : dev.nombre;
       if (monitorId !== null && dev.indice === monitorId) {
         opt.selected = true;
       }

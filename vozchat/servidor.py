@@ -115,7 +115,9 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     @app.get("/api/estado", dependencies=[Depends(verificar_token)])
     async def obtener_estado(revisar_tts: bool = False) -> dict[str, object]:
         try:
-            dispositivos = listar_dispositivos_salida(estado_actual.config.cable_keyword)
+            dispositivos = listar_dispositivos_salida(
+                estado_actual.config.cable_keyword, solo_principales=True
+            )
         except Exception:  # noqa: BLE001
             dispositivos = []
 
@@ -146,6 +148,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                     "nombre": d.nombre,
                     "canales_salida": d.canales_salida,
                     "es_vb_cable": d.es_vb_cable,
+                    "es_virtual": d.es_virtual,
+                    "es_predeterminado": d.es_predeterminado,
                 }
                 for d in dispositivos
             ],
@@ -225,6 +229,12 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             "voz": voz,
             "hora": datetime.now().strftime("%H:%M:%S"),
         }
+        clave_texto = texto_limpio.casefold()
+        filtrados = [
+            item for item in estado_actual.historial if item["texto"].casefold() != clave_texto
+        ]
+        estado_actual.historial.clear()
+        estado_actual.historial.extend(filtrados)
         estado_actual.historial.appendleft(entrada)
 
         return {
