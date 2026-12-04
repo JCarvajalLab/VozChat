@@ -1,0 +1,120 @@
+"""Pruebas unitarias y de integración para voces personalizadas (RVC)."""
+
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from tests.test_servidor import _crear_cliente
+from vozchat import servidor
+from vozchat.diagnostico import ejecutar_diagnostico
+from vozchat.tts import rvc
+from vozchat.tts.edge import AudioGenerado, ErrorTTS
+
+
+def test_buscar_modelos_rvc_detecta_pth_y_index(tmp_path):
+    (tmp_path / "voz_a.pth").write_bytes(b"pth")
+    (tmp_path / "voz_a.index").write_bytes(b"idx")
+    sub = tmp_path / "voz_b"
+    sub.mkdir()
+    (sub / "voz_b.pth").write_bytes(b"pth")
+
+    modelos = rvc.buscar_modelos_rvc(tmp_path)
+    assert [m.nombre for m in modelos] == ["voz_a", "voz_b"]
+    assert modelos[0].ruta_index is not None
+    assert modelos[1].ruta_index is None
+
+
+def test_convertir_con_rvc_sin_backend_lanza_error(monkeypatch, tmp_path):
+    (tmp_path / "mi_voz.pth").write_bytes(b"pth")
+    monkeypatch.setattr(rvc, "_importar_opcional", lambda nombre: None)
+
+    audio = AudioGenerado(muestras=np.ones(20, dtype=np.float32), frecuencia=24000)
+    with pytest.raises(ErrorTTS, match="RVC no está instalado"):
+        rvc.convertir_con_rvc(audio, "mi_voz", directorio=tmp_path)
+
+
+def test_convertir_con_rvc_con_mock(monkeypatch, tmp_path):
+    (tmp_path / "mi_voz.pth").write_bytes(b"pth")
+    audio = AudioGenerado(muestras=np.ones(100, dtype=np.float32) * 0.2, frecuencia=24000)
+
+    class FakeRVCInference:
+        def __init__(self, device="cpu:0"):
+            self.device = device
+
+        def load_model(self, model_path, index_path=""):
+            self.model_path = model_path
+
+        def set_params(self, f0up_key=0):
+            self.f0up_key = f0up_key
+
+        def infer_file(self, entrada, salida):
+            rvc._guardar_wav_int16(
+                Path(salida), np.ones(80, dtype=np.float32) * 0.5, 24000
+            )
+
+    monkeypatch.setattr(
+        rvc,
+        "_importar_opcional",
+        lambda nombre: SimpleNamespace(RVCInference=FakeRVCInference)
+        if nombre == "rvc_python.infer"
+        else None,
+    )
+
+    convertido = rvc.convertir_con_rvc(audio, "mi_voz", pitch=4, directorio=tmp_path)
+    assert convertido.frecuencia == 24000
+    assert len(convertido.muestras) == 80
+
+
+def test_diagnostico_muestra_fila_rvc_opcional():
+    res = ejecutar_diagnostico(
+        dispositivo_salida_id=None,
+        dispositivo_monitor_id=None,
+        edge_tts_ok=True,
+        dispositivos=[],
+        rvc_info={"backend_disponible": False, "gpu_disponible": False, "modelos": []},
+    )
+    fila_rvc = next(i for i in res["items"] if i["id"] == "rvc")
+    assert fila_rvc["estado"] == "amarillo"
+    assert "opcional" in fila_rvc["mensaje"]
+
+
+def test_servidor_configura_y_usa_rvc_con_cache(monkeypatch, tmp_path):
+    client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
+    estado.limitador.max_por_segundo = 20
+    headers = {"X-VozChat-Token": estado.token}
+
+    monkeypatch.setattr(
+        servidor,
+        "estado_rvc",
+        lambda: {
+            "backend_disponible": True,
+            "gpu_disponible": False,
+            "modelos": [{"nombre": "mi_voz", "tiene_index": True}],
+        },
+    )
+    llamadas_rvc = []
+
+    def fake_convertir(audio, nombre_modelo, pitch=0):
+        llamadas_rvc.append((nombre_modelo, pitch))
+        return AudioGenerado(np.ones(50, dtype=np.float32) * 0.3, 24000)
+
+    monkeypatch.setattr(servidor, "convertir_con_rvc", fake_convertir)
+
+    cfg = client.post(
+        "/api/config",
+        json={"modelo_rvc": "mi_voz", "pitch_rvc": 3},
+        headers=headers,
+    )
+    assert cfg.status_code == 200
+    assert cfg.json()["config"]["modelo_rvc"] == "mi_voz"
+    assert cfg.json()["config"]["pitch_rvc"] == 3
+
+    r1 = client.post("/api/hablar", json={"texto": "Hola RVC"}, headers=headers)
+    r2 = client.post("/api/hablar", json={"texto": "Hola RVC"}, headers=headers)
+    assert r1.status_code == 200
+    assert r1.json()["motor"] == "rvc"
+    assert r1.json()["desde_cache"] is False
+    assert r2.json()["desde_cache"] is True
+    assert len(llamadas_rvc) == 1
