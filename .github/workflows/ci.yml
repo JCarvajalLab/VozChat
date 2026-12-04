@@ -36,6 +36,11 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Instalar dependencias del sistema (PortAudio)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libportaudio2
+
       - name: Instalar dependencias y herramientas
         run: |
           python -m pip install --upgrade pip setuptools
@@ -47,7 +52,7 @@ jobs:
       - name: Ejecutar pruebas con pytest
         run: |
           if [ -d tests ]; then
-            pytest
+            python -m pytest -v
           else
             echo "Sin carpeta tests/ aún (Iteración 0)."
           fi
