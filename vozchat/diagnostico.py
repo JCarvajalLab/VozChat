@@ -1,0 +1,156 @@
+"""Panel de estado (diagnóstico) para VozChat."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+
+from vozchat.audio.dispositivos import (
+    DispositivoAudio,
+    buscar_vb_cable,
+    listar_dispositivos_salida,
+)
+
+URL_DESCARGA_VBCABLE = "https://vb-audio.com/Cable/"
+
+
+@dataclass(frozen=True)
+class ItemDiagnostico:
+    """Representa una fila del Panel de estado."""
+
+    id: str
+    titulo: str
+    estado: str  # "verde" | "amarillo" | "rojo" | "neutro" | "info"
+    mensaje: str
+    accion: str | None = None
+    url: str | None = None
+
+
+def ejecutar_diagnostico(
+    dispositivo_salida_id: int | None,
+    dispositivo_monitor_id: int | None,
+    edge_tts_ok: bool,
+    dispositivos: list[DispositivoAudio] | None = None,
+) -> dict[str, object]:
+    """Evalúa el estado de VB-Cable, salida, motor de voz y monitoreo."""
+    lista = listar_dispositivos_salida() if dispositivos is None else dispositivos
+    cable = buscar_vb_cable(lista)
+    por_id = {dev.indice: dev for dev in lista}
+
+    items: list[ItemDiagnostico] = []
+
+    if cable is not None:
+        items.append(
+            ItemDiagnostico(
+                id="vb_cable",
+                titulo="VB-Cable instalado",
+                estado="verde",
+                mensaje=f"Detectado: {cable.nombre}",
+            )
+        )
+    else:
+        items.append(
+            ItemDiagnostico(
+                id="vb_cable",
+                titulo="VB-Cable instalado",
+                estado="rojo",
+                mensaje="No tienes VB-Cable instalado. Instálalo y reinicia Windows.",
+                accion="descargar_vbcable",
+                url=URL_DESCARGA_VBCABLE,
+            )
+        )
+
+    seleccionado = por_id.get(dispositivo_salida_id) if dispositivo_salida_id is not None else None
+    if seleccionado is not None and seleccionado.es_vb_cable:
+        items.append(
+            ItemDiagnostico(
+                id="salida",
+                titulo="Salida configurada",
+                estado="verde",
+                mensaje=f"Saliendo por {seleccionado.nombre}",
+            )
+        )
+    elif seleccionado is not None and cable is not None:
+        items.append(
+            ItemDiagnostico(
+                id="salida",
+                titulo="Salida configurada",
+                estado="amarillo",
+                mensaje=f"La voz está saliendo por '{seleccionado.nombre}'.",
+                accion="usar_cable_input",
+            )
+        )
+    elif cable is not None:
+        items.append(
+            ItemDiagnostico(
+                id="salida",
+                titulo="Salida configurada",
+                estado="amarillo",
+                mensaje="No hay salida seleccionada. Selecciona CABLE Input.",
+                accion="usar_cable_input",
+            )
+        )
+    else:
+        items.append(
+            ItemDiagnostico(
+                id="salida",
+                titulo="Salida configurada",
+                estado="rojo",
+                mensaje="Sin dispositivo CABLE Input disponible.",
+            )
+        )
+
+    if edge_tts_ok:
+        items.append(
+            ItemDiagnostico(
+                id="motor_tts",
+                titulo="Motor de voz",
+                estado="verde",
+                mensaje="Edge TTS responde correctamente.",
+            )
+        )
+    else:
+        items.append(
+            ItemDiagnostico(
+                id="motor_tts",
+                titulo="Motor de voz",
+                estado="rojo",
+                mensaje="Edge TTS no responde (revisa tu conexión a internet).",
+            )
+        )
+
+    monitor = por_id.get(dispositivo_monitor_id) if dispositivo_monitor_id is not None else None
+    if monitor is not None:
+        items.append(
+            ItemDiagnostico(
+                id="escucharme",
+                titulo="Escucharme (opcional)",
+                estado="verde",
+                mensaje=f"Audífonos: {monitor.nombre}",
+            )
+        )
+    else:
+        items.append(
+            ItemDiagnostico(
+                id="escucharme",
+                titulo="Escucharme (opcional)",
+                estado="neutro",
+                mensaje="Desactivado",
+            )
+        )
+
+    items.append(
+        ItemDiagnostico(
+            id="discord",
+            titulo="Recordatorio Discord",
+            estado="info",
+            mensaje="En Discord, elige 'CABLE Output' como micrófono.",
+        )
+    )
+
+    tiene_criticos = any(item.estado == "rojo" for item in items)
+    return {
+        "ok": not tiene_criticos,
+        "tiene_criticos": tiene_criticos,
+        "cable_indice": cable.indice if cable is not None else None,
+        "items": [asdict(item) for item in items],
+    }
