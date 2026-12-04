@@ -1,0 +1,11 @@
+title = "Configuración de Gitleaks para VozChat"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Archivos de plantilla y documentación sin secretos reales"
+paths = [
+  '''^\.env\.example$''',
+  '''^\.gitleaks\.toml$''',
+]
