@@ -29,6 +29,7 @@ def test_buscar_modelos_rvc_detecta_pth_y_index(tmp_path):
 def test_convertir_con_rvc_sin_backend_lanza_error(monkeypatch, tmp_path):
     (tmp_path / "mi_voz.pth").write_bytes(b"pth")
     monkeypatch.setattr(rvc, "_importar_opcional", lambda nombre: None)
+    monkeypatch.setattr(rvc, "_worker_python", lambda: None)
 
     audio = AudioGenerado(muestras=np.ones(20, dtype=np.float32), frecuencia=24000)
     with pytest.raises(ErrorTTS, match="RVC no está instalado"):
