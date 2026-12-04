@@ -68,7 +68,7 @@
   }
 
   function actualizarColaBadge(pendientes) {
-    if (pendientes > 0) {
+    if (pendientes > 1) {
       badgeCola.textContent = `En cola: ${pendientes}`;
       badgeCola.classList.remove("hidden");
     } else {
@@ -250,6 +250,12 @@
     const pitch = Number(pitchActivo || 0);
     rangePitch.value = String(pitch);
     valPitch.textContent = `${pitch > 0 ? "+" : ""}${pitch} st`;
+
+    const rvcActivo = Boolean(modeloActivo);
+    selectVoz.disabled = rvcActivo;
+    selectVoz.title = rvcActivo
+      ? "Desactivado mientras usas una voz personalizada RVC"
+      : "";
   }
 
   async function cargarVoces(vozActual) {
