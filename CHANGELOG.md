@@ -5,6 +5,16 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- **v0.5 — Instalación fácil (ejecutable portable):**
+  - Módulo `vozchat/rutas.py` para resolver rutas portables (`voces/`, `cache/`, `.venv-rvc/`) junto a `VozChat.exe` o en desarrollo.
+  - Empaquetado con PyInstaller (`VozChat.spec`, `scripts/compilar_exe.ps1`) generando `dist/VozChat.exe` (~46 MB, sin consola) y `log_config=None` en `uvicorn` para modo ventana.
+  - Scripts `iniciar.bat` e `instalar_rvc.bat` (instalación opcional de RVC contenida en `.venv-rvc` dentro de la misma carpeta).
+  - Ruta explícita de `.venv-rvc` en el Panel de estado (`vozchat/diagnostico.py`).
+  - Guía de instalación paso a paso en `docs/INSTALACION.md`.
+
+## [0.4.1] - 2026-12-04
+
 ### Changed
 - **Mejora visual de interfaz (`vozchat/web/`, `vozchat/__main__.py`):**
   - Rediseño moderno y compacto (`900x610` en `pywebview`, sin scroll innecesario) con paleta cálida (`#13151c` / `#1b1e28` / índigo `#6366f1` y teal `#14b8a6`).
