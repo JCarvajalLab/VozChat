@@ -14,6 +14,9 @@
   const rangeVolumen = document.getElementById("range-volumen");
   const valVolumen = document.getElementById("val-volumen");
   const selectMonitor = document.getElementById("select-monitor");
+  const selectRvc = document.getElementById("select-rvc");
+  const rangePitch = document.getElementById("range-pitch");
+  const valPitch = document.getElementById("val-pitch");
   const chkSiempreVisible = document.getElementById("chk-siempre-visible");
   const badgeAtajo = document.getElementById("badge-atajo");
   const listaFrases = document.getElementById("lista-frases");
@@ -220,6 +223,32 @@
     }
   }
 
+  function renderRvc(rvcInfo, modeloActivo, pitchActivo) {
+    selectRvc.innerHTML = "";
+    const optOff = document.createElement("option");
+    optOff.value = "";
+    const modelos = (rvcInfo && rvcInfo.modelos) || [];
+    optOff.textContent =
+      modelos.length === 0
+        ? "Desactivada (sin modelos en voces/)"
+        : "Desactivada (voz base)";
+    selectRvc.appendChild(optOff);
+
+    for (const m of modelos) {
+      const opt = document.createElement("option");
+      opt.value = m.nombre;
+      opt.textContent = m.tiene_index ? `${m.nombre} (.pth + .index)` : `${m.nombre} (.pth)`;
+      if (modeloActivo && m.nombre === modeloActivo) {
+        opt.selected = true;
+      }
+      selectRvc.appendChild(opt);
+    }
+
+    const pitch = Number(pitchActivo || 0);
+    rangePitch.value = String(pitch);
+    valPitch.textContent = `${pitch > 0 ? "+" : ""}${pitch} st`;
+  }
+
   async function cargarVoces(vozActual) {
     try {
       const data = await api("/api/voces");
@@ -262,6 +291,7 @@
     }
 
     renderMonitor(data.dispositivos, data.config.monitor_id);
+    renderRvc(data.rvc, data.config.modelo_rvc, data.config.pitch_rvc);
     renderDiagnostico(data.diagnostico);
     renderHistorial(data.historial);
     if (selectVoz.options.length === 0) {
@@ -374,6 +404,28 @@
       ),
     });
     await cargarEstado(false);
+  });
+
+  selectRvc.addEventListener("change", async () => {
+    const val = selectRvc.value;
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify(
+        val === "" ? { desactivar_rvc: true } : { modelo_rvc: val }
+      ),
+    });
+    await cargarEstado(false);
+  });
+
+  rangePitch.addEventListener("input", () => {
+    const p = Number(rangePitch.value);
+    valPitch.textContent = `${p > 0 ? "+" : ""}${p} st`;
+  });
+  rangePitch.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ pitch_rvc: Number(rangePitch.value) }),
+    });
   });
 
   btnLimpiarHistorial.addEventListener("click", async () => {

@@ -6,6 +6,15 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **v0.4 — Voces personalizadas (evaluación e integración opcional RVC):**
+  - Evaluación técnica y política de uso responsable en `docs/EVALUACION_RVC.md` y guía en `voces/README.md`.
+  - Módulo opcional `vozchat/tts/rvc.py`: detección de modelos `.pth` + `.index` en `voces/`, detección de backend `rvc-python` / GPU CUDA y conversión de timbre con caché y ajuste de tono (`-12` a `+12` semitonos).
+  - Fila `Voces personalizadas (RVC)` en el Panel de estado (`vozchat/diagnostico.py`) y selector + slider de tono en la UI (`vozchat/web/`).
+  - 40 pruebas automatizadas (`pytest`) en verde.
+
+## [0.3.0] - 2026-12-04
+
+### Added
 - **v0.3 — Comodidad:**
   - Frases rápidas editables con persistencia local (`vozchat/frases.py`, `GET/PUT /api/frases`).
   - Cola secuencial FIFO de mensajes (`vozchat/cola.py`) para evitar solapamientos al escribir rápido, con limpieza inmediata al pulsar Detener.

@@ -31,6 +31,7 @@ def ejecutar_diagnostico(
     edge_tts_ok: bool,
     dispositivos: list[DispositivoAudio] | None = None,
     piper_ok: bool = False,
+    rvc_info: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """Evalúa el estado de VB-Cable, salida, motor de voz y monitoreo."""
     lista = listar_dispositivos_salida() if dispositivos is None else dispositivos
@@ -157,6 +158,40 @@ def ejecutar_diagnostico(
             mensaje="En Discord, elige 'CABLE Output' como micrófono.",
         )
     )
+
+    info_rvc = rvc_info or {}
+    rvc_backend = bool(info_rvc.get("backend_disponible", False))
+    rvc_gpu = bool(info_rvc.get("gpu_disponible", False))
+    rvc_modelos = list(info_rvc.get("modelos", [])) if isinstance(info_rvc.get("modelos"), list) else []
+
+    if rvc_backend and rvc_modelos:
+        hw = "GPU CUDA" if rvc_gpu else "CPU"
+        items.append(
+            ItemDiagnostico(
+                id="rvc",
+                titulo="Voces personalizadas (RVC)",
+                estado="verde",
+                mensaje=f"{len(rvc_modelos)} modelo(s) listos en voces/ ({hw}).",
+            )
+        )
+    elif rvc_backend:
+        items.append(
+            ItemDiagnostico(
+                id="rvc",
+                titulo="Voces personalizadas (RVC)",
+                estado="amarillo",
+                mensaje="RVC instalado; agrega un modelo .pth en voces/ para usarlo.",
+            )
+        )
+    else:
+        items.append(
+            ItemDiagnostico(
+                id="rvc",
+                titulo="Voces personalizadas (RVC)",
+                estado="amarillo",
+                mensaje="RVC no instalado (opcional). Ver voces/README.md.",
+            )
+        )
 
     tiene_criticos = any(item.estado == "rojo" for item in items)
     return {

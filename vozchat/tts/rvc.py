@@ -1,0 +1,156 @@
+"""Conversión de voz personalizada opcional usando RVC (modelos .pth locales)."""
+
+from __future__ import annotations
+
+import importlib
+import tempfile
+import wave
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from vozchat.tts.edge import AudioGenerado, ErrorTTS
+
+_RAIZ_PROYECTO = Path(__file__).resolve().parent.parent.parent
+_CARPETA_VOCES = _RAIZ_PROYECTO / "voces"
+
+
+@dataclass(frozen=True)
+class ModeloRVC:
+    """Representa un modelo RVC (.pth) detectado en voces/."""
+
+    nombre: str
+    ruta_pth: Path
+    ruta_index: Path | None = None
+
+
+def _importar_opcional(nombre: str) -> Any | None:
+    try:
+        return importlib.import_module(nombre)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def rvc_backend_disponible() -> bool:
+    """Indica si rvc_python está instalado en el entorno actual."""
+    return _importar_opcional("rvc_python.infer") is not None
+
+
+def gpu_cuda_disponible() -> bool:
+    """Indica si PyTorch detecta una GPU NVIDIA con CUDA disponible."""
+    torch = _importar_opcional("torch")
+    if torch is None:
+        return False
+    try:
+        return bool(torch.cuda.is_available())
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def buscar_modelos_rvc(directorio: Path | None = None) -> list[ModeloRVC]:
+    """Escanea voces/ (hasta 1 subnivel) buscando modelos .pth y su .index opcional."""
+    base = _CARPETA_VOCES if directorio is None else directorio
+    if not base.exists() or not base.is_dir():
+        return []
+
+    candidatos = sorted(base.glob("*.pth")) + sorted(base.glob("*/*.pth"))
+    modelos: list[ModeloRVC] = []
+    nombres_vistos: set[str] = set()
+
+    for pth in candidatos:
+        nombre = pth.stem
+        if nombre in nombres_vistos:
+            continue
+        nombres_vistos.add(nombre)
+        index_hermano = pth.with_suffix(".index")
+        ruta_index = index_hermano if index_hermano.exists() else None
+        if ruta_index is None:
+            indices = sorted(pth.parent.glob("*.index"))
+            if indices:
+                ruta_index = indices[0]
+        modelos.append(ModeloRVC(nombre=nombre, ruta_pth=pth, ruta_index=ruta_index))
+    return modelos
+
+
+def estado_rvc(directorio: Path | None = None) -> dict[str, object]:
+    """Devuelve el estado actual de RVC, GPU y modelos disponibles."""
+    modelos = buscar_modelos_rvc(directorio)
+    backend_ok = rvc_backend_disponible()
+    gpu_ok = gpu_cuda_disponible()
+    return {
+        "backend_disponible": backend_ok,
+        "gpu_disponible": gpu_ok,
+        "modelos": [
+            {
+                "nombre": m.nombre,
+                "tiene_index": m.ruta_index is not None,
+            }
+            for m in modelos
+        ],
+    }
+
+
+def _guardar_wav_int16(ruta: Path, muestras: np.ndarray, frecuencia: int) -> None:
+    mono = muestras if muestras.ndim == 1 else muestras.mean(axis=1)
+    pcm16 = np.clip(mono * 32767.0, -32768, 32767).astype(np.int16)
+    with wave.open(str(ruta), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(frecuencia)
+        wav.writeframes(pcm16.tobytes())
+
+
+def _leer_wav_float32(ruta: Path) -> AudioGenerado:
+    with wave.open(str(ruta), "rb") as wav:
+        frecuencia = wav.getframerate()
+        canales = wav.getnchannels()
+        crudo = wav.readframes(wav.getnframes())
+    datos = np.frombuffer(crudo, dtype=np.int16).astype(np.float32) / 32768.0
+    if canales > 1:
+        datos = datos.reshape(-1, canales).mean(axis=1)
+    return AudioGenerado(muestras=datos, frecuencia=frecuencia)
+
+
+def convertir_con_rvc(
+    audio: AudioGenerado,
+    nombre_modelo: str,
+    pitch: int = 0,
+    directorio: Path | None = None,
+) -> AudioGenerado:
+    """Convierte el timbre de AudioGenerado usando el modelo RVC indicado."""
+    modelos = buscar_modelos_rvc(directorio)
+    modelo = next((m for m in modelos if m.nombre == nombre_modelo), None)
+    if modelo is None:
+        raise ErrorTTS(f"No se encontró el modelo RVC '{nombre_modelo}' en voces/.")
+
+    modulo_rvc = _importar_opcional("rvc_python.infer")
+    if modulo_rvc is None:
+        raise ErrorTTS(
+            "RVC no está instalado. Instálalo opcionalmente con: pip install rvc-python"
+        )
+
+    pitch_acotado = max(-12, min(12, int(pitch)))
+    dispositivo = "cuda:0" if gpu_cuda_disponible() else "cpu:0"
+
+    try:
+        infer = modulo_rvc.RVCInference(device=dispositivo)
+        infer.load_model(
+            str(modelo.ruta_pth),
+            index_path=str(modelo.ruta_index) if modelo.ruta_index else "",
+        )
+        infer.set_params(f0up_key=pitch_acotado)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            entrada_wav = Path(tmp) / "entrada.wav"
+            salida_wav = Path(tmp) / "salida.wav"
+            _guardar_wav_int16(entrada_wav, audio.muestras, audio.frecuencia)
+            infer.infer_file(str(entrada_wav), str(salida_wav))
+            if not salida_wav.exists():
+                raise ErrorTTS("RVC no generó el archivo de audio convertido.")
+            return _leer_wav_float32(salida_wav)
+    except ErrorTTS:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise ErrorTTS(f"Error al convertir voz con RVC: {exc}") from exc
