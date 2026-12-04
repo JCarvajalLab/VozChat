@@ -1,0 +1,41 @@
+# Secretos y entorno
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+
+# Entornos virtuales y Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Audio generado, caché y modelos de voz
+cache/
+audio_generado/
+voces/*
+!voces/README.md
+*.pth
+*.index
+*.onnx
+
+# Logs y empaquetado
+*.log
+dist/
+build/
+*.spec
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
