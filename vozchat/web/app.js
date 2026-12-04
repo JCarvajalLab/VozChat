@@ -33,9 +33,23 @@
   const meterValor = document.getElementById("meter-valor");
   const alertaCritica = document.getElementById("alerta-critica");
   const alertaCriticaTexto = document.getElementById("alerta-critica-texto");
-  const btnEstadoPill = document.getElementById("btn-estado-pill");
+  const btnIrDiagnostico = document.getElementById("btn-ir-diagnostico");
+  const tabEscribir = document.getElementById("tab-escribir");
+  const tabEstado = document.getElementById("tab-estado");
+  const vistaEscribir = document.getElementById("vista-escribir");
+  const estadoPillDot = document.getElementById("estado-pill-dot");
   const estadoPillTexto = document.getElementById("estado-pill-texto");
   const panelEstado = document.getElementById("panel-estado");
+
+  function cambiarVista(vista) {
+    const mostrarEstado = vista === "estado";
+    vistaEscribir.classList.toggle("hidden", mostrarEstado);
+    panelEstado.classList.toggle("hidden", !mostrarEstado);
+    tabEscribir.classList.toggle("active", !mostrarEstado);
+    tabEstado.classList.toggle("active", mostrarEstado);
+    tabEscribir.setAttribute("aria-pressed", String(!mostrarEstado));
+    tabEstado.setAttribute("aria-pressed", String(mostrarEstado));
+  }
 
   let maxCaracteres = 500;
   let frasesRapidas = [];
@@ -139,20 +153,20 @@
     listaDiag.innerHTML = "";
     const tieneAmarillo = diag.items.some((i) => i.estado === "amarillo");
 
-    btnEstadoPill.className = "status-pill";
+    estadoPillDot.className = "dot";
     if (diag.tiene_criticos) {
-      btnEstadoPill.classList.add("status-rojo");
-      estadoPillTexto.textContent = "Revisar VB-Cable / TTS";
+      estadoPillDot.classList.add("dot-rojo");
+      estadoPillTexto.textContent = "Estado (Revisar)";
       alertaCritica.classList.remove("hidden");
       const rojo = diag.items.find((i) => i.estado === "rojo");
       alertaCriticaTexto.textContent = rojo ? rojo.mensaje : "Hay un problema de audio.";
     } else if (tieneAmarillo) {
-      btnEstadoPill.classList.add("status-amarillo");
-      estadoPillTexto.textContent = "Modo alternativo";
+      estadoPillDot.classList.add("dot-amarillo");
+      estadoPillTexto.textContent = "Estado";
       alertaCritica.classList.add("hidden");
     } else {
-      btnEstadoPill.classList.add("status-verde");
-      estadoPillTexto.textContent = "Todo listo";
+      estadoPillDot.classList.add("dot-verde");
+      estadoPillTexto.textContent = "Estado (OK)";
       alertaCritica.classList.add("hidden");
     }
 
@@ -247,6 +261,12 @@
     const pitch = Number(pitchActivo || 0);
     rangePitch.value = String(pitch);
     valPitch.textContent = `${pitch > 0 ? "+" : ""}${pitch} st`;
+
+    const rvcActivo = Boolean(modeloActivo);
+    selectVoz.disabled = rvcActivo;
+    selectVoz.title = rvcActivo
+      ? "Desactivado mientras usas una voz personalizada RVC"
+      : "";
   }
 
   async function cargarVoces(vozActual) {
@@ -342,7 +362,7 @@
 
   btnEditarFrases.addEventListener("click", () => {
     editandoFrases = !editandoFrases;
-    btnEditarFrases.textContent = editandoFrases ? "Listo" : "Editar frases";
+    btnEditarFrases.textContent = editandoFrases ? "Listo" : "Editar";
     editorFrases.classList.toggle("hidden", !editandoFrases);
     renderFrases();
   });
@@ -434,9 +454,9 @@
   });
 
   btnRevisar.addEventListener("click", () => cargarEstado(true));
-  btnEstadoPill.addEventListener("click", () => {
-    panelEstado.scrollIntoView({ behavior: "smooth" });
-  });
+  tabEscribir.addEventListener("click", () => cambiarVista("escribir"));
+  tabEstado.addEventListener("click", () => cambiarVista("estado"));
+  btnIrDiagnostico.addEventListener("click", () => cambiarVista("estado"));
 
   btnProbar.addEventListener("click", async () => {
     try {

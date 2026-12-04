@@ -43,6 +43,7 @@ def _crear_cliente(monkeypatch, tmp_path=None):
     if tmp_path is not None:
         kwargs["cache_dir"] = tmp_path / "cache"
         kwargs["frases_path"] = tmp_path / "frases.json"
+        kwargs["voces_dir"] = tmp_path / "voces"
     estado = servidor.EstadoServidor(**kwargs)
     app = servidor.crear_app(estado)
     return TestClient(app), estado

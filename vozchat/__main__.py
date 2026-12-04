@@ -174,9 +174,9 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
     ventana = webview.create_window(
         "VozChat — Habla por VB-Cable",
         url,
-        width=980,
-        height=740,
-        min_size=(760, 560),
+        width=940,
+        height=660,
+        resizable=False,
         on_top=estado.siempre_visible,
     )
     estado.on_top_callback = lambda val: setattr(ventana, "on_top", bool(val))

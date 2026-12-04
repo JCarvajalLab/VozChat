@@ -99,7 +99,9 @@ def test_servidor_frases_cache_siempre_visible_y_respaldo_piper(monkeypatch, tmp
     monkeypatch.setattr(
         servidor,
         "sintetizar_piper_pcm",
-        lambda texto, velocidad=1.0: AudioGenerado(np.ones(20, dtype=np.float32), 22050),
+        lambda texto, velocidad=1.0, directorios=None: AudioGenerado(
+            np.ones(20, dtype=np.float32), 22050
+        ),
     )
 
     offline = client.post("/api/hablar", json={"texto": "modo offline"}, headers=headers)

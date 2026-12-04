@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 from collections import deque
 from collections.abc import Callable
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Annotated
 
 from anyio import to_thread
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -43,6 +44,9 @@ from vozchat.tts.rvc import convertir_con_rvc, estado_rvc
 WEB_DIR = Path(__file__).resolve().parent / "web"
 RAIZ_DIR = Path(__file__).resolve().parent.parent
 FRASE_PRUEBA = "Hola, esto es VozChat"
+_EXTENSIONES_VOZ = {".pth", ".index", ".onnx", ".json"}
+_MAX_BYTES_VOZ = 500 * 1024 * 1024
+_NOMBRE_ARCHIVO_RE = re.compile(r"[^A-Za-z0-9._-]")
 
 
 def _cache_habilitada_env() -> bool:
@@ -66,6 +70,7 @@ class EstadoServidor:
     atajo_activo: bool = False
     cache_dir: Path | None = field(default_factory=lambda: RAIZ_DIR / "cache")
     frases_path: Path = field(default_factory=lambda: RAIZ_DIR / "cache" / "frases_rapidas.json")
+    voces_dir: Path = field(default_factory=lambda: RAIZ_DIR / "voces")
     on_top_callback: Callable[[bool], None] | None = None
     historial: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=30))
     voces_cache: list[dict[str, str]] | None = None
@@ -162,8 +167,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         else:
             tts_ok = True
 
-        piper_ok = piper_disponible()
-        rvc_info = estado_rvc()
+        piper_ok = piper_disponible([estado_actual.voces_dir, RAIZ_DIR / "modelos_piper"])
+        rvc_info = estado_rvc(estado_actual.voces_dir)
         diagnostico = ejecutar_diagnostico(
             dispositivo_salida_id=estado_actual.salida_id,
             dispositivo_monitor_id=estado_actual.monitor_id,
@@ -246,14 +251,18 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 audio_base = decodificar_mp3(mp3_bytes)
                 estado_actual.cache.guardar(clave_edge, audio_base)
             except (ValueError, ErrorTTS) as exc_edge:
-                if piper_disponible():
+                if piper_disponible([estado_actual.voces_dir, RAIZ_DIR / "modelos_piper"]):
                     clave_piper = estado_actual.cache.construir_clave(
                         "piper", "local", velocidad, texto_limpio
                     )
                     audio_base = estado_actual.cache.obtener(clave_piper)
                     desde_cache = audio_base is not None
                     if audio_base is None:
-                        audio_base = sintetizar_piper_pcm(texto_limpio, velocidad=velocidad)
+                        audio_base = sintetizar_piper_pcm(
+                            texto_limpio,
+                            velocidad=velocidad,
+                            directorios=[estado_actual.voces_dir, RAIZ_DIR / "modelos_piper"],
+                        )
                         estado_actual.cache.guardar(clave_piper, audio_base)
                     motor = "piper"
                 else:
@@ -265,7 +274,11 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         if modelo_rvc:
             try:
                 audio_rvc = await to_thread.run_sync(
-                    convertir_con_rvc, audio_base, modelo_rvc, pitch_rvc
+                    convertir_con_rvc,
+                    audio_base,
+                    modelo_rvc,
+                    pitch_rvc,
+                    estado_actual.voces_dir,
                 )
             except ErrorTTS as exc_rvc:
                 raise HTTPException(
@@ -437,5 +450,75 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     async def api_limpiar_historial() -> dict[str, bool]:
         estado_actual.historial.clear()
         return {"ok": True}
+
+    @app.post("/api/voces/importar", dependencies=[Depends(verificar_token)])
+    async def api_importar_voz(
+        request: Request,
+        x_archivo_nombre: Annotated[str | None, Header(alias="X-Archivo-Nombre")] = None,
+    ) -> dict[str, object]:
+        if not x_archivo_nombre:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Falta el nombre del archivo.",
+            )
+        base = Path(x_archivo_nombre).name
+        nombre_limpio = _NOMBRE_ARCHIVO_RE.sub("_", base).strip(".")
+        if not nombre_limpio:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Nombre de archivo inválido.",
+            )
+        ext = Path(nombre_limpio).suffix.lower()
+        if ext not in _EXTENSIONES_VOZ:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Formato no permitido. Usa archivos .pth, .index, .onnx o .json.",
+            )
+
+        estado_actual.voces_dir.mkdir(parents=True, exist_ok=True)
+        destino = (estado_actual.voces_dir / nombre_limpio).resolve()
+        if destino.parent != estado_actual.voces_dir.resolve():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ruta de destino inválida.",
+            )
+
+        total = 0
+        try:
+            with destino.open("wb") as salida:
+                async for trozo in request.stream():
+                    if not trozo:
+                        continue
+                    total += len(trozo)
+                    if total > _MAX_BYTES_VOZ:
+                        raise HTTPException(
+                            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                            detail="El archivo supera el límite de 500 MB.",
+                        )
+                    salida.write(trozo)
+        except HTTPException:
+            destino.unlink(missing_ok=True)
+            raise
+
+        if total == 0:
+            destino.unlink(missing_ok=True)
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="El archivo está vacío.",
+            )
+
+        return {
+            "ok": True,
+            "archivo": nombre_limpio,
+            "bytes": total,
+            "rvc": estado_rvc(estado_actual.voces_dir),
+        }
+
+    @app.post("/api/voces/abrir-carpeta", dependencies=[Depends(verificar_token)])
+    async def api_abrir_carpeta_voces() -> dict[str, object]:
+        estado_actual.voces_dir.mkdir(parents=True, exist_ok=True)
+        if hasattr(os, "startfile"):
+            os.startfile(str(estado_actual.voces_dir))  # type: ignore[attr-defined]
+        return {"ok": True, "ruta": str(estado_actual.voces_dir)}
 
     return app
