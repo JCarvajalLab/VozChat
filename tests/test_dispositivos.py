@@ -51,3 +51,33 @@ def test_obtener_dispositivo_por_indice_y_nombre(monkeypatch):
     por_nombre = dispositivos.obtener_dispositivo_salida("Realtek")
     assert por_indice.indice == 1
     assert por_nombre.indice == 1
+
+
+def test_listar_dispositivos_solo_principales_filtra_wrappers_y_duplicados(monkeypatch):
+    brutos = [
+        {"name": "Controlador primario de sonido", "hostapi": 1, "max_output_channels": 2, "default_samplerate": 44100.0},
+        {"name": "Audífonos MME", "hostapi": 0, "max_output_channels": 2, "default_samplerate": 44100.0},
+        {"name": "Audífonos PC", "hostapi": 1, "max_output_channels": 2, "default_samplerate": 48000.0},
+        {"name": "CABLE In 16ch (VB-Audio Virtual Cable)", "hostapi": 1, "max_output_channels": 16, "default_samplerate": 44100.0},
+        {"name": "CABLE Input (VB-Audio Virtual Cable)", "hostapi": 1, "max_output_channels": 16, "default_samplerate": 44100.0},
+    ]
+    fake_sd = SimpleNamespace(
+        query_devices=lambda: brutos,
+        query_hostapis=lambda: [{"name": "MME"}, {"name": "Windows DirectSound"}],
+        default=SimpleNamespace(device=(0, 2)),
+    )
+    monkeypatch.setattr(dispositivos, "sd", fake_sd)
+
+    lista = dispositivos.listar_dispositivos_salida(solo_principales=True)
+    nombres = [d.nombre for d in lista]
+
+    assert "Controlador primario de sonido" not in nombres
+    assert "Audífonos MME" not in nombres
+    assert nombres == [
+        "Audífonos PC",
+        "CABLE In 16ch (VB-Audio Virtual Cable)",
+        "CABLE Input (VB-Audio Virtual Cable)",
+    ]
+    assert lista[0].es_predeterminado is True
+    assert lista[1].es_virtual is True
+    assert lista[2].es_vb_cable is True

@@ -86,3 +86,17 @@ def test_flujo_completo_estado_hablar_config_y_detener(monkeypatch):
 
     detener_resp = client.post("/api/detener", headers=headers)
     assert detener_resp.status_code == 200
+
+
+def test_historial_no_duplica_frases_repetidas(monkeypatch):
+    client, estado = _crear_cliente(monkeypatch)
+    estado.limitador.max_por_segundo = 10
+    headers = {"X-VozChat-Token": estado.token}
+
+    client.post("/api/hablar", json={"texto": "Hola"}, headers=headers)
+    client.post("/api/hablar", json={"texto": "GG"}, headers=headers)
+    resp = client.post("/api/hablar", json={"texto": "hola"}, headers=headers)
+
+    assert resp.status_code == 200
+    textos = [item["texto"] for item in resp.json()["historial"]]
+    assert textos == ["hola", "GG"]
