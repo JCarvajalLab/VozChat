@@ -22,6 +22,13 @@ class AudioGenerado:
     frecuencia: int
 
 
+def formatear_velocidad_edge(velocidad: float) -> str:
+    """Convierte un multiplicador (0.5 a 2.0) al formato '+XX%'/'-XX%' de Edge TTS."""
+    acotada = max(0.5, min(2.0, float(velocidad)))
+    porcentaje = round((acotada - 1.0) * 100)
+    return f"{porcentaje:+d}%"
+
+
 def decodificar_mp3(audio_bytes: bytes) -> AudioGenerado:
     """Decodifica bytes MP3 a un arreglo NumPy float32."""
     if not audio_bytes:
@@ -42,13 +49,18 @@ def decodificar_mp3(audio_bytes: bytes) -> AudioGenerado:
     return AudioGenerado(muestras=muestras, frecuencia=int(decodificado.sample_rate))
 
 
-async def sintetizar_mp3_async(texto: str, voz: str = "es-MX-DaliaNeural") -> bytes:
+async def sintetizar_mp3_async(
+    texto: str,
+    voz: str = "es-MX-DaliaNeural",
+    velocidad: float = 1.0,
+) -> bytes:
     """Genera audio MP3 en memoria usando Edge TTS."""
     if not texto or not texto.strip():
         raise ValueError("El texto para sintetizar no puede estar vacío.")
 
+    rate = formatear_velocidad_edge(velocidad)
     try:
-        comunicador = edge_tts.Communicate(texto, voice=voz)
+        comunicador = edge_tts.Communicate(texto, voice=voz, rate=rate)
         fragmentos: list[bytes] = []
         async for evento in comunicador.stream():
             if evento.get("type") == "audio":
@@ -64,9 +76,13 @@ async def sintetizar_mp3_async(texto: str, voz: str = "es-MX-DaliaNeural") -> by
     return audio
 
 
-def sintetizar_pcm(texto: str, voz: str = "es-MX-DaliaNeural") -> AudioGenerado:
+def sintetizar_pcm(
+    texto: str,
+    voz: str = "es-MX-DaliaNeural",
+    velocidad: float = 1.0,
+) -> AudioGenerado:
     """Sintetiza texto con Edge TTS y devuelve audio PCM decodificado."""
-    mp3_bytes = asyncio.run(sintetizar_mp3_async(texto, voz=voz))
+    mp3_bytes = asyncio.run(sintetizar_mp3_async(texto, voz=voz, velocidad=velocidad))
     return decodificar_mp3(mp3_bytes)
 
 
@@ -90,3 +106,12 @@ async def listar_voces_espanol_async() -> list[dict[str, str]]:
 def listar_voces_espanol() -> list[dict[str, str]]:
     """Versión síncrona para listar voces en español de Edge TTS."""
     return asyncio.run(listar_voces_espanol_async())
+
+
+async def verificar_edge_tts_async(timeout: float = 4.0) -> bool:
+    """Comprueba si Edge TTS responde correctamente."""
+    try:
+        voces = await asyncio.wait_for(edge_tts.list_voices(), timeout=timeout)
+        return len(voces) > 0
+    except Exception:  # noqa: BLE001
+        return False
