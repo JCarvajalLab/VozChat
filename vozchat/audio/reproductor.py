@@ -45,12 +45,24 @@ def calcular_nivel_audio(muestras: np.ndarray) -> float:
 
 
 def _preparar_estereo(datos: np.ndarray) -> np.ndarray:
-    """Convierte audio mono 1D a estéreo contiguo float32 para compatibilidad con DirectSound."""
+    """Convierte audio mono 1D a estéreo contiguo float32."""
     if datos.ndim == 1:
         return np.ascontiguousarray(np.column_stack((datos, datos)), dtype=np.float32)
     if datos.shape[1] == 1:
         return np.ascontiguousarray(np.repeat(datos, 2, axis=1), dtype=np.float32)
     return np.ascontiguousarray(datos, dtype=np.float32)
+
+
+def _remuestrear(estereo: np.ndarray, orig_hz: int, destino_hz: int) -> np.ndarray:
+    """Remuestrea audio estéreo usando interpolación lineal de NumPy."""
+    if orig_hz == destino_hz or len(estereo) == 0:
+        return estereo
+    nuevo_largo = max(1, int(round(len(estereo) * (destino_hz / orig_hz))))
+    x_orig = np.linspace(0.0, 1.0, num=len(estereo), endpoint=False)
+    x_nuevo = np.linspace(0.0, 1.0, num=nuevo_largo, endpoint=False)
+    canal_l = np.interp(x_nuevo, x_orig, estereo[:, 0])
+    canal_r = np.interp(x_nuevo, x_orig, estereo[:, 1])
+    return np.ascontiguousarray(np.column_stack((canal_l, canal_r)), dtype=np.float32)
 
 
 def _reproducir_en_stream(
@@ -60,24 +72,47 @@ def _reproducir_en_stream(
     dispositivo: int | None,
     evento_detener: threading.Event,
 ) -> None:
-    """Escribe audio en bloques en un OutputStream para poder detenerlo de inmediato."""
+    """Reproduce usando OutputStream con callback (como sd.play) y frecuencia nativa."""
     estereo = _preparar_estereo(datos)
-    bloque = 1024
-    posicion = 0
+    frecuencia_real = frecuencia
+    try:
+        info = audio_sd.query_devices(dispositivo)
+        nativa = int(info.get("default_samplerate", frecuencia))
+        if nativa > 0 and nativa != frecuencia:
+            estereo = _remuestrear(estereo, frecuencia, nativa)
+            frecuencia_real = nativa
+    except Exception:  # noqa: BLE001
+        pass
+
+    estado = {"pos": 0}
+    terminado = threading.Event()
+    callback_stop = getattr(audio_sd, "CallbackStop", StopIteration)
+
+    def callback(outdata: np.ndarray, frames: int, _time_info: Any, _status: Any) -> None:
+        if evento_detener.is_set():
+            outdata.fill(0)
+            raise callback_stop()
+        inicio = estado["pos"]
+        fin = inicio + frames
+        trozo = estereo[inicio:fin]
+        if len(trozo) < frames:
+            outdata[: len(trozo)] = trozo
+            outdata[len(trozo) :] = 0
+            estado["pos"] = len(estereo)
+            raise callback_stop()
+        outdata[:] = trozo
+        estado["pos"] = fin
 
     with audio_sd.OutputStream(
-        samplerate=frecuencia,
+        samplerate=frecuencia_real,
         device=dispositivo,
         channels=2,
         dtype="float32",
-        latency="low",
-    ) as stream:
-        while posicion < len(estereo) and not evento_detener.is_set():
-            trozo = estereo[posicion : posicion + bloque]
-            stream.write(trozo)
-            posicion += bloque
-        if not evento_detener.is_set():
-            evento_detener.wait(0.18)
+        callback=callback,
+        finished_callback=terminado.set,
+    ):
+        while not terminado.is_set() and not evento_detener.is_set():
+            terminado.wait(0.05)
 
 
 def reproducir_pcm(
