@@ -3,8 +3,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
-import sounddevice as sd
+try:
+    import sounddevice as sd
+except Exception:  # noqa: BLE001
+    sd = None  # type: ignore[assignment]
+
+
+def _obtener_sd() -> Any:
+    if sd is None:
+        raise RuntimeError("PortAudio / sounddevice no está disponible en este entorno.")
+    return sd
 
 
 class VBCableNoEncontradoError(RuntimeError):
@@ -24,7 +34,7 @@ class DispositivoAudio:
 
 def listar_dispositivos_salida(palabra_cable: str = "CABLE Input") -> list[DispositivoAudio]:
     """Lista todos los dispositivos con al menos un canal de salida."""
-    brutos = sd.query_devices()
+    brutos = _obtener_sd().query_devices()
     clave = palabra_cable.lower()
     resultado: list[DispositivoAudio] = []
 

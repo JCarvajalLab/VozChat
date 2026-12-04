@@ -2,12 +2,24 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import numpy as np
-import sounddevice as sd
+
+try:
+    import sounddevice as sd
+except Exception:  # noqa: BLE001
+    sd = None  # type: ignore[assignment]
 
 
 class ErrorReproduccion(RuntimeError):
     """Error al reproducir audio en el dispositivo seleccionado."""
+
+
+def _obtener_sd() -> Any:
+    if sd is None:
+        raise ErrorReproduccion("PortAudio / sounddevice no está disponible en este entorno.")
+    return sd
 
 
 def reproducir_pcm(
@@ -22,15 +34,17 @@ def reproducir_pcm(
     if frecuencia <= 0:
         raise ValueError("La frecuencia de muestreo debe ser mayor que cero.")
 
+    audio_sd = _obtener_sd()
+    error_portaudio = getattr(audio_sd, "PortAudioError", RuntimeError)
     datos = np.asarray(muestras, dtype=np.float32)
     try:
-        sd.play(datos, samplerate=frecuencia, device=dispositivo)
+        audio_sd.play(datos, samplerate=frecuencia, device=dispositivo)
         if bloquear:
-            sd.wait()
-    except sd.PortAudioError as exc:
+            audio_sd.wait()
+    except error_portaudio as exc:
         raise ErrorReproduccion(f"No se pudo reproducir el audio: {exc}") from exc
 
 
 def detener_reproduccion() -> None:
     """Detiene cualquier reproducción en curso."""
-    sd.stop()
+    _obtener_sd().stop()

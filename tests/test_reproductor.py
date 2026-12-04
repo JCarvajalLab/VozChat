@@ -1,9 +1,15 @@
 """Pruebas unitarias para el reproductor PCM."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
 from vozchat.audio import reproductor
+
+
+class _FakePortAudioError(Exception):
+    pass
 
 
 def test_reproducir_pcm_envia_datos_a_sounddevice(monkeypatch):
@@ -13,8 +19,12 @@ def test_reproducir_pcm_envia_datos_a_sounddevice(monkeypatch):
         llamadas.append((datos.dtype, len(datos), samplerate, device))
 
     esperas = []
-    monkeypatch.setattr(reproductor.sd, "play", fake_play)
-    monkeypatch.setattr(reproductor.sd, "wait", lambda: esperas.append(True))
+    fake_sd = SimpleNamespace(
+        play=fake_play,
+        wait=lambda: esperas.append(True),
+        PortAudioError=_FakePortAudioError,
+    )
+    monkeypatch.setattr(reproductor, "sd", fake_sd)
 
     muestras = np.zeros(100, dtype=np.float32)
     reproductor.reproducir_pcm(muestras, frecuencia=24000, dispositivo=2, bloquear=True)
@@ -30,9 +40,14 @@ def test_reproducir_pcm_rechaza_muestras_vacias():
 
 def test_reproducir_pcm_envuelve_error_portaudio(monkeypatch):
     def fake_play(*args, **kwargs):
-        raise reproductor.sd.PortAudioError("dispositivo desconectado")
+        raise _FakePortAudioError("dispositivo desconectado")
 
-    monkeypatch.setattr(reproductor.sd, "play", fake_play)
+    fake_sd = SimpleNamespace(
+        play=fake_play,
+        wait=lambda: None,
+        PortAudioError=_FakePortAudioError,
+    )
+    monkeypatch.setattr(reproductor, "sd", fake_sd)
 
     with pytest.raises(reproductor.ErrorReproduccion, match="No se pudo reproducir"):
         reproductor.reproducir_pcm(np.ones(10, dtype=np.float32), frecuencia=24000)
