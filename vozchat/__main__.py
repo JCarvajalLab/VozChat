@@ -1,9 +1,15 @@
-"""Punto de entrada CLI (v0.1 Prueba de concepto) para VozChat."""
+"""Punto de entrada principal de VozChat (ventana pywebview, servidor web o CLI)."""
 
 from __future__ import annotations
 
 import argparse
+import os
+import socket
 import sys
+import threading
+import time
+
+import uvicorn
 
 from vozchat.audio.dispositivos import (
     VBCableNoEncontradoError,
@@ -12,6 +18,7 @@ from vozchat.audio.dispositivos import (
 )
 from vozchat.audio.reproductor import ErrorReproduccion, reproducir_pcm
 from vozchat.config import Configuracion, LimitadorTasa, validar_texto
+from vozchat.servidor import EstadoServidor, crear_app
 from vozchat.tts.edge import ErrorTTS, listar_voces_espanol, sintetizar_pcm
 
 FRASE_PRUEBA = "Hola, esto es VozChat"
@@ -24,6 +31,12 @@ def _parsear_selector_dispositivo(valor: str | None) -> int | str | None:
         return int(valor)
     except ValueError:
         return valor
+
+
+def _puerto_libre() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
 
 
 def hablar(
@@ -71,53 +84,9 @@ def _imprimir_voces() -> int:
     return 0
 
 
-def construir_parser() -> argparse.ArgumentParser:
-    """Construye el parser de argumentos CLI de VozChat v0.1."""
-    parser = argparse.ArgumentParser(
-        prog="vozchat",
-        description="VozChat v0.1 — Escribe texto y reprodúcelo por VB-Cable (CABLE Input).",
-    )
-    parser.add_argument("--texto", help="Texto único a reproducir y salir.")
-    parser.add_argument(
-        "--probar",
-        action="store_true",
-        help=f"Reproduce la frase de prueba '{FRASE_PRUEBA}' y sale.",
-    )
-    parser.add_argument(
-        "--voz",
-        default=None,
-        help="Nombre corto de la voz Edge TTS (ej. es-MX-DaliaNeural).",
-    )
-    parser.add_argument(
-        "--dispositivo",
-        default=None,
-        help="Índice o nombre parcial del dispositivo de salida (por defecto: CABLE Input).",
-    )
-    parser.add_argument(
-        "--listar-dispositivos",
-        action="store_true",
-        help="Muestra los dispositivos de salida disponibles y sale.",
-    )
-    parser.add_argument(
-        "--listar-voces",
-        action="store_true",
-        help="Lista las voces en español disponibles en Edge TTS y sale.",
-    )
-    return parser
-
-
-def main(argv: list[str] | None = None) -> int:
-    """Ejecuta la prueba de concepto CLI de VozChat."""
-    parser = construir_parser()
-    args = parser.parse_args(argv)
-    config = Configuracion.desde_entorno()
+def _ejecutar_cli(args: argparse.Namespace, config: Configuracion) -> int:
     voz_actual = args.voz or config.default_voice
     limitador = LimitadorTasa(max_por_segundo=config.rate_limit_per_sec)
-
-    if args.listar_dispositivos:
-        return _imprimir_dispositivos()
-    if args.listar_voces:
-        return _imprimir_voces()
 
     selector = _parsear_selector_dispositivo(args.dispositivo)
     try:
@@ -136,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
 
-    print("=== VozChat v0.1 (Prueba de concepto) ===")
+    print("=== VozChat CLI ===")
     print(f"Salida activa: [{dispositivo.indice}] {dispositivo.nombre}")
     print(f"Voz actual: {voz_actual}")
     print("Escribe un mensaje y presiona Enter. Comandos: /probar, /voces, /voz <nombre>, /salir\n")
@@ -170,6 +139,97 @@ def main(argv: list[str] | None = None) -> int:
             hablar(linea, voz_actual, dispositivo.indice, config, limitador)
         except (ValueError, ErrorTTS, ErrorReproduccion) as exc:
             print(f"Error: {exc}", file=sys.stderr)
+
+
+def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
+    estado = EstadoServidor()
+    app = crear_app(estado)
+    puerto_real = puerto or int(os.getenv("VOZCHAT_PORT", "0")) or _puerto_libre()
+    url = f"http://127.0.0.1:{puerto_real}"
+
+    if solo_web:
+        print(f"VozChat escuchando en {url} (solo local 127.0.0.1)")
+        uvicorn.run(app, host="127.0.0.1", port=puerto_real, log_level="warning")
+        return 0
+
+    servidor = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=puerto_real, log_level="warning")
+    )
+    hilo = threading.Thread(target=servidor.run, daemon=True)
+    hilo.start()
+
+    for _ in range(40):
+        if servidor.started:
+            break
+        time.sleep(0.05)
+
+    try:
+        import webview
+    except Exception:  # noqa: BLE001
+        print(f"pywebview no disponible; abre manualmente {url}", file=sys.stderr)
+        hilo.join()
+        return 0
+
+    webview.create_window(
+        "VozChat — Habla por VB-Cable",
+        url,
+        width=980,
+        height=700,
+        min_size=(760, 560),
+    )
+    webview.start()
+    servidor.should_exit = True
+    return 0
+
+
+def construir_parser() -> argparse.ArgumentParser:
+    """Construye el parser de argumentos de VozChat."""
+    parser = argparse.ArgumentParser(
+        prog="vozchat",
+        description="VozChat — Escribe texto y reprodúcelo por VB-Cable (CABLE Input).",
+    )
+    parser.add_argument("--cli", action="store_true", help="Inicia en modo consola interactiva.")
+    parser.add_argument("--web", action="store_true", help="Inicia solo el servidor web local.")
+    parser.add_argument("--puerto", type=int, default=None, help="Puerto local en 127.0.0.1.")
+    parser.add_argument("--texto", help="Texto único a reproducir por consola y salir.")
+    parser.add_argument(
+        "--probar",
+        action="store_true",
+        help=f"Reproduce la frase de prueba '{FRASE_PRUEBA}' por consola y sale.",
+    )
+    parser.add_argument("--voz", default=None, help="Nombre corto de la voz Edge TTS.")
+    parser.add_argument(
+        "--dispositivo",
+        default=None,
+        help="Índice o nombre parcial del dispositivo de salida.",
+    )
+    parser.add_argument(
+        "--listar-dispositivos",
+        action="store_true",
+        help="Muestra los dispositivos de salida disponibles y sale.",
+    )
+    parser.add_argument(
+        "--listar-voces",
+        action="store_true",
+        help="Lista las voces en español disponibles en Edge TTS y sale.",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Ejecuta VozChat en modo ventana (por defecto), web o CLI."""
+    parser = construir_parser()
+    args = parser.parse_args(argv)
+    config = Configuracion.desde_entorno()
+
+    if args.listar_dispositivos:
+        return _imprimir_dispositivos()
+    if args.listar_voces:
+        return _imprimir_voces()
+    if args.cli or args.probar or args.texto is not None:
+        return _ejecutar_cli(args, config)
+
+    return _ejecutar_ventana(solo_web=args.web, puerto=args.puerto)
 
 
 if __name__ == "__main__":

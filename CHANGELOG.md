@@ -6,6 +6,17 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 ## [Unreleased]
 
 ### Added
+- **v0.2 — MVP + Panel de estado:**
+  - Servidor local FastAPI en `127.0.0.1` con autenticación por token aleatorio de sesión (`X-VozChat-Token`), sin CORS abierto (`vozchat/servidor.py`).
+  - Ventana propia con `pywebview` como punto de entrada por defecto en `vozchat/__main__.py` (manteniendo `--cli`, `--web`, `--texto` y `--probar`).
+  - Control de velocidad (`formatear_velocidad_edge` en `vozchat/tts/edge.py`), volumen y reproducción simultánea opcional en audífonos ("escucharme") con `detener_reproduccion` inmediato (`vozchat/audio/reproductor.py`).
+  - Panel de estado (`vozchat/diagnostico.py`): semáforo verde/amarillo/rojo para VB-Cable, salida configurada, motor Edge TTS, "escucharme", recordatorio de Discord y prueba de sonido con medidor de nivel.
+  - Interfaz web oscura local (`vozchat/web/`) con Enter para hablar, selector de voz, velocidad, volumen, historial clicable y Panel de estado.
+  - Pruebas de diagnóstico y API FastAPI (`tests/test_diagnostico.py`, `tests/test_servidor.py`) y verificación visual con subagente `browser`.
+
+## [0.1.0] - 2026-12-04
+
+### Added
 - **v0.1 — Prueba de concepto (CLI):**
   - `requirements.txt` mínimo (`edge-tts`, `sounddevice`, `numpy`, `miniaudio`).
   - Configuración, validación de texto y limitador de tasa en `vozchat/config.py`.

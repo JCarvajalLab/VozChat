@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="vozchat-token" content="__VOZCHAT_TOKEN__">
+  <title>VozChat — Habla por VB-Cable</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%233b82f6'/><text x='16' y='22' text-anchor='middle' font-family='sans-serif' font-weight='bold' font-size='18' fill='white'>V</text></svg>">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">V</span>
+        <div>
+          <h1>VozChat</h1>
+          <p class="subtitle">Texto a micrófono virtual VB-Cable</p>
+        </div>
+      </div>
+      <button id="btn-estado-pill" class="status-pill status-neutro" type="button" aria-expanded="true" aria-controls="panel-estado">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="estado-pill-texto">Revisando audio...</span>
+      </button>
+    </header>
+
+    <div id="alerta-critica" class="alert-banner hidden" role="alert">
+      <strong>Atención:</strong>
+      <span id="alerta-critica-texto">Revisa el Panel de estado antes de hablar.</span>
+    </div>
+
+    <main class="main-grid">
+      <section class="card composer-card" aria-label="Escribir mensaje">
+        <label for="texto-input" class="sr-only">Escribe lo que quieres decir</label>
+        <textarea
+          id="texto-input"
+          rows="4"
+          maxlength="500"
+          placeholder="Escribe aquí y presiona Enter para hablar... (Shift+Enter para nueva línea)"
+          autofocus
+        ></textarea>
+
+        <div class="composer-footer">
+          <span id="contador-caracteres" class="char-counter">0 / 500</span>
+          <div class="composer-actions">
+            <button id="btn-detener" class="btn btn-secondary" type="button">Detener</button>
+            <button id="btn-hablar" class="btn btn-primary" type="button">Hablar (Enter)</button>
+          </div>
+        </div>
+
+        <p id="feedback-msg" class="feedback-msg" aria-live="polite"></p>
+
+        <div class="controls-grid">
+          <div class="control-group">
+            <label for="select-voz">Voz</label>
+            <select id="select-voz"></select>
+          </div>
+
+          <div class="control-group">
+            <label for="range-velocidad">Velocidad: <strong id="val-velocidad">1.0x</strong></label>
+            <input id="range-velocidad" type="range" min="0.5" max="2.0" step="0.05" value="1.0">
+          </div>
+
+          <div class="control-group">
+            <label for="range-volumen">Volumen: <strong id="val-volumen">100%</strong></label>
+            <input id="range-volumen" type="range" min="0" max="200" step="5" value="100">
+          </div>
+
+          <div class="control-group">
+            <label for="select-monitor">Escucharme (audífonos)</label>
+            <select id="select-monitor">
+              <option value="">Desactivado</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="card history-card" aria-label="Historial reciente">
+        <div class="card-header">
+          <h2>Historial</h2>
+          <button id="btn-limpiar-historial" class="btn btn-ghost btn-sm" type="button">Limpiar</button>
+        </div>
+        <p class="hint">Haz clic en cualquier frase para repetirla.</p>
+        <ul id="lista-historial" class="history-list">
+          <li class="empty-state">Aún no has enviado mensajes.</li>
+        </ul>
+      </section>
+
+      <section id="panel-estado" class="card diagnostic-card" aria-label="Panel de estado">
+        <div class="card-header">
+          <h2>Panel de estado</h2>
+          <div class="header-actions">
+            <button id="btn-probar" class="btn btn-secondary btn-sm" type="button">Probar sonido</button>
+            <button id="btn-revisar" class="btn btn-ghost btn-sm" type="button">Revisar de nuevo</button>
+          </div>
+        </div>
+
+        <div class="meter-row">
+          <span class="meter-label">Nivel de prueba:</span>
+          <div class="meter-track" aria-hidden="true">
+            <div id="meter-fill" class="meter-fill"></div>
+          </div>
+          <span id="meter-valor" class="meter-value">0%</span>
+        </div>
+
+        <ul id="lista-diagnostico" class="diag-list"></ul>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

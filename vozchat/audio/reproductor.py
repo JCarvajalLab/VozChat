@@ -1,7 +1,8 @@
-"""Reproducción de audio PCM hacia dispositivos de salida."""
+"""Reproducción de audio PCM hacia dispositivos de salida y monitoreo opcional."""
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 import numpy as np
@@ -16,10 +17,102 @@ class ErrorReproduccion(RuntimeError):
     """Error al reproducir audio en el dispositivo seleccionado."""
 
 
+_EVENTO_DETENER = threading.Event()
+
+
 def _obtener_sd() -> Any:
     if sd is None:
         raise ErrorReproduccion("PortAudio / sounddevice no está disponible en este entorno.")
     return sd
+
+
+def aplicar_volumen(muestras: np.ndarray, volumen: float = 1.0) -> np.ndarray:
+    """Escala la amplitud de las muestras respetando el rango [-1.0, 1.0]."""
+    factor = max(0.0, min(2.0, float(volumen)))
+    datos = np.asarray(muestras, dtype=np.float32)
+    if factor == 1.0:
+        return datos
+    return np.clip(datos * factor, -1.0, 1.0)
+
+
+def calcular_nivel_audio(muestras: np.ndarray) -> float:
+    """Devuelve el nivel RMS normalizado (0.0 a 1.0) para el medidor de prueba."""
+    if muestras is None or len(muestras) == 0:
+        return 0.0
+    datos = np.asarray(muestras, dtype=np.float32)
+    rms = float(np.sqrt(np.mean(np.square(datos))))
+    return round(min(1.0, rms * 3.0), 3)
+
+
+def _preparar_estereo(datos: np.ndarray) -> np.ndarray:
+    """Convierte audio mono 1D a estéreo contiguo float32."""
+    if datos.ndim == 1:
+        return np.ascontiguousarray(np.column_stack((datos, datos)), dtype=np.float32)
+    if datos.shape[1] == 1:
+        return np.ascontiguousarray(np.repeat(datos, 2, axis=1), dtype=np.float32)
+    return np.ascontiguousarray(datos, dtype=np.float32)
+
+
+def _remuestrear(estereo: np.ndarray, orig_hz: int, destino_hz: int) -> np.ndarray:
+    """Remuestrea audio estéreo usando interpolación lineal de NumPy."""
+    if orig_hz == destino_hz or len(estereo) == 0:
+        return estereo
+    nuevo_largo = max(1, int(round(len(estereo) * (destino_hz / orig_hz))))
+    x_orig = np.linspace(0.0, 1.0, num=len(estereo), endpoint=False)
+    x_nuevo = np.linspace(0.0, 1.0, num=nuevo_largo, endpoint=False)
+    canal_l = np.interp(x_nuevo, x_orig, estereo[:, 0])
+    canal_r = np.interp(x_nuevo, x_orig, estereo[:, 1])
+    return np.ascontiguousarray(np.column_stack((canal_l, canal_r)), dtype=np.float32)
+
+
+def _reproducir_en_stream(
+    audio_sd: Any,
+    datos: np.ndarray,
+    frecuencia: int,
+    dispositivo: int | None,
+    evento_detener: threading.Event,
+) -> None:
+    """Reproduce usando OutputStream con callback (como sd.play) y frecuencia nativa."""
+    estereo = _preparar_estereo(datos)
+    frecuencia_real = frecuencia
+    try:
+        info = audio_sd.query_devices(dispositivo)
+        nativa = int(info.get("default_samplerate", frecuencia))
+        if nativa > 0 and nativa != frecuencia:
+            estereo = _remuestrear(estereo, frecuencia, nativa)
+            frecuencia_real = nativa
+    except Exception:  # noqa: BLE001
+        pass
+
+    estado = {"pos": 0}
+    terminado = threading.Event()
+    callback_stop = getattr(audio_sd, "CallbackStop", StopIteration)
+
+    def callback(outdata: np.ndarray, frames: int, _time_info: Any, _status: Any) -> None:
+        if evento_detener.is_set():
+            outdata.fill(0)
+            raise callback_stop()
+        inicio = estado["pos"]
+        fin = inicio + frames
+        trozo = estereo[inicio:fin]
+        if len(trozo) < frames:
+            outdata[: len(trozo)] = trozo
+            outdata[len(trozo) :] = 0
+            estado["pos"] = len(estereo)
+            raise callback_stop()
+        outdata[:] = trozo
+        estado["pos"] = fin
+
+    with audio_sd.OutputStream(
+        samplerate=frecuencia_real,
+        device=dispositivo,
+        channels=2,
+        dtype="float32",
+        callback=callback,
+        finished_callback=terminado.set,
+    ):
+        while not terminado.is_set() and not evento_detener.is_set():
+            terminado.wait(0.05)
 
 
 def reproducir_pcm(
@@ -27,8 +120,10 @@ def reproducir_pcm(
     frecuencia: int,
     dispositivo: int | None = None,
     bloquear: bool = True,
+    volumen: float = 1.0,
+    dispositivo_monitor: int | None = None,
 ) -> None:
-    """Reproduce muestras PCM en el dispositivo de salida indicado."""
+    """Reproduce muestras PCM en el dispositivo principal y opcionalmente en audífonos."""
     if muestras is None or len(muestras) == 0:
         raise ValueError("No hay muestras de audio para reproducir.")
     if frecuencia <= 0:
@@ -36,15 +131,39 @@ def reproducir_pcm(
 
     audio_sd = _obtener_sd()
     error_portaudio = getattr(audio_sd, "PortAudioError", RuntimeError)
-    datos = np.asarray(muestras, dtype=np.float32)
-    try:
-        audio_sd.play(datos, samplerate=frecuencia, device=dispositivo)
-        if bloquear:
-            audio_sd.wait()
-    except error_portaudio as exc:
-        raise ErrorReproduccion(f"No se pudo reproducir el audio: {exc}") from exc
+    datos = aplicar_volumen(muestras, volumen=volumen)
+    _EVENTO_DETENER.clear()
+
+    if dispositivo_monitor is None or dispositivo_monitor == dispositivo:
+        try:
+            audio_sd.play(datos, samplerate=frecuencia, device=dispositivo)
+            if bloquear:
+                audio_sd.wait()
+        except error_portaudio as exc:
+            raise ErrorReproduccion(f"No se pudo reproducir el audio: {exc}") from exc
+        return
+
+    errores: list[Exception] = []
+
+    def _run(dev: int | None) -> None:
+        try:
+            _reproducir_en_stream(audio_sd, datos, frecuencia, dev, _EVENTO_DETENER)
+        except Exception as exc:  # noqa: BLE001
+            errores.append(exc)
+
+    hilo_principal = threading.Thread(target=_run, args=(dispositivo,), daemon=True)
+    hilo_monitor = threading.Thread(target=_run, args=(dispositivo_monitor,), daemon=True)
+    hilo_principal.start()
+    hilo_monitor.start()
+
+    if bloquear:
+        hilo_principal.join()
+        hilo_monitor.join()
+        if errores:
+            raise ErrorReproduccion(f"No se pudo reproducir el audio: {errores[0]}")
 
 
 def detener_reproduccion() -> None:
-    """Detiene cualquier reproducción en curso."""
+    """Detiene cualquier reproducción en curso (principal y monitoreo)."""
+    _EVENTO_DETENER.set()
     _obtener_sd().stop()

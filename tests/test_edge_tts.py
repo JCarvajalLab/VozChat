@@ -26,9 +26,10 @@ def test_decodificar_mp3_vacio_lanza_error():
 
 def test_sintetizar_pcm_usa_communicate_y_decodifica(monkeypatch):
     class FakeCommunicate:
-        def __init__(self, text, voice):
+        def __init__(self, text, voice, rate="+0%"):
             self.text = text
             self.voice = voice
+            self.rate = rate
 
         async def stream(self):
             yield {"type": "audio", "data": b"part1"}
