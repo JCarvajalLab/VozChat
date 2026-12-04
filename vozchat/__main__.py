@@ -150,11 +150,23 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
 
     if solo_web:
         print(f"VozChat escuchando en {url} (solo local 127.0.0.1)")
-        uvicorn.run(app, host="127.0.0.1", port=puerto_real, log_level="warning")
+        uvicorn.run(
+            app,
+            host="127.0.0.1",
+            port=puerto_real,
+            log_level="warning",
+            log_config=None,
+        )
         return 0
 
     servidor = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=puerto_real, log_level="warning")
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=puerto_real,
+            log_level="warning",
+            log_config=None,
+        )
     )
     hilo = threading.Thread(target=servidor.run, daemon=True)
     hilo.start()

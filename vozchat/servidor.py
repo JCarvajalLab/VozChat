@@ -30,6 +30,7 @@ from vozchat.cola import ColaMensajes, ElementoCola
 from vozchat.config import Configuracion, LimitadorTasa, validar_texto
 from vozchat.diagnostico import ejecutar_diagnostico
 from vozchat.frases import cargar_frases_rapidas, guardar_frases_rapidas
+from vozchat.rutas import carpeta_cache, carpeta_voces, carpeta_web, directorio_datos
 from vozchat.tts.edge import (
     AudioGenerado,
     ErrorTTS,
@@ -41,8 +42,8 @@ from vozchat.tts.edge import (
 from vozchat.tts.piper import piper_disponible, sintetizar_piper_pcm
 from vozchat.tts.rvc import convertir_con_rvc, estado_rvc
 
-WEB_DIR = Path(__file__).resolve().parent / "web"
-RAIZ_DIR = Path(__file__).resolve().parent.parent
+WEB_DIR = carpeta_web()
+RAIZ_DIR = directorio_datos()
 FRASE_PRUEBA = "Hola, esto es VozChat"
 _EXTENSIONES_VOZ = {".pth", ".index", ".onnx", ".json"}
 _MAX_BYTES_VOZ = 500 * 1024 * 1024
@@ -68,9 +69,9 @@ class EstadoServidor:
     pitch_rvc: int = 0
     siempre_visible: bool = False
     atajo_activo: bool = False
-    cache_dir: Path | None = field(default_factory=lambda: RAIZ_DIR / "cache")
-    frases_path: Path = field(default_factory=lambda: RAIZ_DIR / "cache" / "frases_rapidas.json")
-    voces_dir: Path = field(default_factory=lambda: RAIZ_DIR / "voces")
+    cache_dir: Path | None = field(default_factory=carpeta_cache)
+    frases_path: Path = field(default_factory=lambda: carpeta_cache() / "frases_rapidas.json")
+    voces_dir: Path = field(default_factory=carpeta_voces)
     on_top_callback: Callable[[bool], None] | None = None
     historial: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=30))
     voces_cache: list[dict[str, str]] | None = None

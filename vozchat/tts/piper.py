@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from vozchat.rutas import carpeta_voces, directorio_datos
 from vozchat.tts.edge import AudioGenerado, ErrorTTS
 
 try:
@@ -14,8 +15,7 @@ try:
 except Exception:  # noqa: BLE001
     piper_tts = None  # type: ignore[assignment]
 
-_RAIZ_PROYECTO = Path(__file__).resolve().parent.parent.parent
-_DIRECTORIOS_DEFECTO = [_RAIZ_PROYECTO / "voces", _RAIZ_PROYECTO / "modelos_piper"]
+_DIRECTORIOS_DEFECTO = [carpeta_voces(), directorio_datos() / "modelos_piper"]
 _CACHE_VOCES: dict[Path, Any] = {}
 
 

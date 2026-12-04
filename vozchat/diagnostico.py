@@ -162,6 +162,7 @@ def ejecutar_diagnostico(
     info_rvc = rvc_info or {}
     rvc_backend = bool(info_rvc.get("backend_disponible", False))
     rvc_gpu = bool(info_rvc.get("gpu_disponible", False))
+    rvc_ruta = str(info_rvc.get("ruta_instalacion", ".venv-rvc"))
     rvc_modelos = list(info_rvc.get("modelos", [])) if isinstance(info_rvc.get("modelos"), list) else []
 
     if rvc_backend and rvc_modelos:
@@ -171,7 +172,7 @@ def ejecutar_diagnostico(
                 id="rvc",
                 titulo="Voces personalizadas (RVC)",
                 estado="verde",
-                mensaje=f"{len(rvc_modelos)} modelo(s) listos en voces/ ({hw}).",
+                mensaje=f"{len(rvc_modelos)} modelo(s) listos ({hw}). Carpeta RVC: {rvc_ruta}",
             )
         )
     elif rvc_backend:
@@ -180,7 +181,7 @@ def ejecutar_diagnostico(
                 id="rvc",
                 titulo="Voces personalizadas (RVC)",
                 estado="amarillo",
-                mensaje="RVC instalado; agrega un modelo .pth en voces/ para usarlo.",
+                mensaje=f"RVC instalado en {rvc_ruta}; agrega un .pth en voces/.",
             )
         )
     else:
@@ -189,7 +190,7 @@ def ejecutar_diagnostico(
                 id="rvc",
                 titulo="Voces personalizadas (RVC)",
                 estado="amarillo",
-                mensaje="RVC no instalado (opcional). Ver voces/README.md.",
+                mensaje=f"RVC no instalado (opcional). Si lo instalas con instalar_rvc.bat se guardará en: {rvc_ruta}",
             )
         )
 

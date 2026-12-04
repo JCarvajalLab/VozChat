@@ -14,11 +14,9 @@ from typing import Any
 
 import numpy as np
 
+from vozchat.rutas import carpeta_rvc, carpeta_voces, directorio_datos, ruta_worker_rvc
 from vozchat.tts.edge import AudioGenerado, ErrorTTS
 
-_RAIZ_PROYECTO = Path(__file__).resolve().parent.parent.parent
-_CARPETA_VOCES = _RAIZ_PROYECTO / "voces"
-_WORKER_PYTHON = _RAIZ_PROYECTO / ".venv-rvc" / "Scripts" / "python.exe"
 _CUDA_WORKER_CACHE: bool | None = None
 _WORKER_LOCK = threading.Lock()
 _WORKER_PROC: subprocess.Popen[str] | None = None
@@ -41,8 +39,9 @@ def _importar_opcional(nombre: str) -> Any | None:
 
 
 def _worker_python() -> Path | None:
-    if _WORKER_PYTHON.exists():
-        return _WORKER_PYTHON
+    candidato = carpeta_rvc() / "Scripts" / "python.exe"
+    if candidato.exists():
+        return candidato
     return None
 
 
@@ -68,8 +67,8 @@ def gpu_cuda_disponible() -> bool:
         return _CUDA_WORKER_CACHE
     try:
         res = subprocess.run(
-            [str(worker), "-m", "vozchat.tts._rvc_worker", "--check-cuda"],
-            cwd=str(_RAIZ_PROYECTO),
+            [str(worker), str(ruta_worker_rvc()), "--check-cuda"],
+            cwd=str(directorio_datos()),
             capture_output=True,
             text=True,
             timeout=15,
@@ -83,7 +82,7 @@ def gpu_cuda_disponible() -> bool:
 
 def buscar_modelos_rvc(directorio: Path | None = None) -> list[ModeloRVC]:
     """Escanea voces/ (hasta 1 subnivel) buscando modelos .pth y su .index opcional."""
-    base = _CARPETA_VOCES if directorio is None else directorio
+    base = carpeta_voces() if directorio is None else directorio
     if not base.exists() or not base.is_dir():
         return []
 
@@ -113,13 +112,14 @@ def buscar_modelos_rvc(directorio: Path | None = None) -> list[ModeloRVC]:
 
 
 def estado_rvc(directorio: Path | None = None) -> dict[str, object]:
-    """Devuelve el estado actual de RVC, GPU y modelos disponibles."""
+    """Devuelve el estado actual de RVC, GPU, ruta de instalación y modelos."""
     modelos = buscar_modelos_rvc(directorio)
     backend_ok = rvc_backend_disponible()
     gpu_ok = gpu_cuda_disponible()
     return {
         "backend_disponible": backend_ok,
         "gpu_disponible": gpu_ok,
+        "ruta_instalacion": str(carpeta_rvc()),
         "modelos": [
             {
                 "nombre": m.nombre,
@@ -173,8 +173,8 @@ def _inferir_con_worker_persistente(
     with _WORKER_LOCK:
         if _WORKER_PROC is None or _WORKER_PROC.poll() is not None:
             _WORKER_PROC = subprocess.Popen(
-                [str(worker), "-m", "vozchat.tts._rvc_worker", "--serve"],
-                cwd=str(_RAIZ_PROYECTO),
+                [str(worker), str(ruta_worker_rvc()), "--serve"],
+                cwd=str(directorio_datos()),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
