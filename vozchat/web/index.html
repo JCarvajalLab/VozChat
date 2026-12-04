@@ -18,10 +18,17 @@
           <p class="subtitle">Texto a micrófono virtual VB-Cable</p>
         </div>
       </div>
-      <button id="btn-estado-pill" class="status-pill status-neutro" type="button" aria-expanded="true" aria-controls="panel-estado">
-        <span class="dot" aria-hidden="true"></span>
-        <span id="estado-pill-texto">Revisando audio...</span>
-      </button>
+      <div class="topbar-actions">
+        <label class="toggle-chip" title="Mantener ventana encima de juegos u otras apps">
+          <input id="chk-siempre-visible" type="checkbox">
+          <span>Siempre visible</span>
+        </label>
+        <span id="badge-atajo" class="shortcut-badge" title="Atajo global para enfocar VozChat">Ctrl+Shift+Espacio</span>
+        <button id="btn-estado-pill" class="status-pill status-neutro" type="button" aria-expanded="true" aria-controls="panel-estado">
+          <span class="dot" aria-hidden="true"></span>
+          <span id="estado-pill-texto">Revisando audio...</span>
+        </button>
+      </div>
     </header>
 
     <div id="alerta-critica" class="alert-banner hidden" role="alert">
@@ -31,6 +38,16 @@
 
     <main class="main-grid">
       <section class="card composer-card" aria-label="Escribir mensaje">
+        <div class="quick-phrases-bar">
+          <div id="lista-frases" class="quick-chips" aria-label="Frases rápidas"></div>
+          <button id="btn-editar-frases" class="btn btn-ghost btn-sm" type="button">Editar frases</button>
+        </div>
+
+        <div id="editor-frases" class="phrase-editor hidden">
+          <input id="input-nueva-frase" type="text" maxlength="80" placeholder="Nueva frase rápida (ej. ya vuelvo)">
+          <button id="btn-agregar-frase" class="btn btn-secondary btn-sm" type="button">Agregar</button>
+        </div>
+
         <label for="texto-input" class="sr-only">Escribe lo que quieres decir</label>
         <textarea
           id="texto-input"
@@ -41,7 +58,10 @@
         ></textarea>
 
         <div class="composer-footer">
-          <span id="contador-caracteres" class="char-counter">0 / 500</span>
+          <div class="footer-meta">
+            <span id="contador-caracteres" class="char-counter">0 / 500</span>
+            <span id="badge-cola" class="queue-badge hidden">En cola: 0</span>
+          </div>
           <div class="composer-actions">
             <button id="btn-detener" class="btn btn-secondary" type="button">Detener</button>
             <button id="btn-hablar" class="btn btn-primary" type="button">Hablar (Enter)</button>
