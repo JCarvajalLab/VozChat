@@ -23,6 +23,11 @@
   const inputSubirVoz = document.getElementById("input-subir-voz");
   const rangePitch = document.getElementById("range-pitch");
   const valPitch = document.getElementById("val-pitch");
+  const selectRvcModo = document.getElementById("select-rvc-modo");
+  const rangeRvcIndex = document.getElementById("range-rvc-index");
+  const valRvcIndex = document.getElementById("val-rvc-index");
+  const rangeRvcProtect = document.getElementById("range-rvc-protect");
+  const valRvcProtect = document.getElementById("val-rvc-protect");
   const chkSiempreVisible = document.getElementById("chk-siempre-visible");
   const badgeAtajo = document.getElementById("badge-atajo");
   const listaFrases = document.getElementById("lista-frases");
@@ -289,7 +294,9 @@
     }
   }
 
-  function renderRvc(rvcInfo, modeloActivo, pitchActivo) {
+  function renderRvc(rvcInfo, config) {
+    const modeloActivo = config.modelo_rvc;
+    const pitchActivo = config.pitch_rvc;
     selectRvc.innerHTML = "";
     const optOff = document.createElement("option");
     optOff.value = "";
@@ -314,11 +321,21 @@
     rangePitch.value = String(pitch);
     valPitch.textContent = `${pitch > 0 ? "+" : ""}${pitch} st`;
 
-    const rvcActivo = Boolean(modeloActivo);
-    selectVoz.disabled = rvcActivo;
-    selectVoz.title = rvcActivo
-      ? "Desactivado mientras usas una voz personalizada RVC"
-      : "";
+    selectRvcModo.value = config.rvc_modo || "rmvpe";
+    const idxPct = Math.round(
+      (config.rvc_index_rate !== undefined ? config.rvc_index_rate : 0.75) * 100
+    );
+    rangeRvcIndex.value = String(idxPct);
+    valRvcIndex.textContent = `${idxPct}%`;
+
+    const protVal = Number(
+      config.rvc_protect !== undefined ? config.rvc_protect : 0.33
+    );
+    rangeRvcProtect.value = String(Math.round(protVal * 100));
+    valRvcProtect.textContent = protVal.toFixed(2);
+
+    selectVoz.disabled = false;
+    selectVoz.title = "Define el acento, idioma y ritmo base antes de convertir con RVC";
 
     const backendRvcOk = Boolean(rvcInfo && rvcInfo.backend_disponible);
     btnInstalarRvc.classList.toggle("hidden", backendRvcOk);
@@ -460,7 +477,7 @@
     }
 
     renderMonitor(data.dispositivos, data.config.monitor_id);
-    renderRvc(data.rvc, data.config.modelo_rvc, data.config.pitch_rvc);
+    renderRvc(data.rvc, data.config);
     renderDiagnostico(data.diagnostico);
     renderHistorial(data.historial);
     if (selectVoz.options.length === 0) {
@@ -673,6 +690,33 @@
     await api("/api/config", {
       method: "POST",
       body: JSON.stringify({ pitch_rvc: Number(rangePitch.value) }),
+    });
+  });
+
+  selectRvcModo.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ rvc_modo: selectRvcModo.value }),
+    });
+  });
+
+  rangeRvcIndex.addEventListener("input", () => {
+    valRvcIndex.textContent = `${rangeRvcIndex.value}%`;
+  });
+  rangeRvcIndex.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ rvc_index_rate: Number(rangeRvcIndex.value) / 100 }),
+    });
+  });
+
+  rangeRvcProtect.addEventListener("input", () => {
+    valRvcProtect.textContent = (Number(rangeRvcProtect.value) / 100).toFixed(2);
+  });
+  rangeRvcProtect.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ rvc_protect: Number(rangeRvcProtect.value) / 100 }),
     });
   });
 

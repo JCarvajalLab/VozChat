@@ -189,7 +189,7 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
         "VozChat — Habla por VB-Cable",
         url,
         width=940,
-        height=660,
+        height=710,
         resizable=False,
         on_top=estado.siempre_visible,
     )

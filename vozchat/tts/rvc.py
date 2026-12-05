@@ -160,6 +160,9 @@ def _inferir_con_worker_persistente(
     pitch: int,
     entrada_wav: Path,
     salida_wav: Path,
+    index_rate: float = 0.75,
+    protect: float = 0.33,
+    f0method: str = "rmvpe",
 ) -> None:
     """Mantiene vivo el proceso de .venv-rvc para que el modelo quede cargado en GPU."""
     global _WORKER_PROC  # noqa: PLW0603
@@ -168,6 +171,9 @@ def _inferir_con_worker_persistente(
             "model": str(modelo.ruta_pth),
             "index": str(modelo.ruta_index) if modelo.ruta_index else "",
             "pitch": pitch,
+            "index_rate": index_rate,
+            "protect": protect,
+            "f0method": f0method,
             "input": str(entrada_wav),
             "output": str(salida_wav),
         }
@@ -236,6 +242,9 @@ def convertir_con_rvc(
     nombre_modelo: str,
     pitch: int = 0,
     directorio: Path | None = None,
+    index_rate: float = 0.75,
+    protect: float = 0.33,
+    f0method: str = "rmvpe",
 ) -> AudioGenerado:
     """Convierte el timbre de AudioGenerado usando el modelo RVC indicado."""
     modelos = buscar_modelos_rvc(directorio)
@@ -251,6 +260,9 @@ def convertir_con_rvc(
         )
 
     pitch_acotado = max(-12, min(12, int(pitch)))
+    index_acotado = max(0.0, min(1.0, float(index_rate)))
+    protect_acotado = max(0.0, min(0.5, float(protect)))
+    metodo_f0 = f0method if f0method in {"rmvpe", "pm", "harvest"} else "rmvpe"
 
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -265,12 +277,24 @@ def convertir_con_rvc(
                     str(modelo.ruta_pth),
                     index_path=str(modelo.ruta_index) if modelo.ruta_index else "",
                 )
-                infer.set_params(f0up_key=pitch_acotado)
+                infer.set_params(
+                    f0up_key=pitch_acotado,
+                    f0method=metodo_f0,
+                    index_rate=index_acotado,
+                    protect=protect_acotado,
+                )
                 infer.infer_file(str(entrada_wav), str(salida_wav))
             else:
                 assert worker is not None
                 _inferir_con_worker_persistente(
-                    worker, modelo, pitch_acotado, entrada_wav, salida_wav
+                    worker,
+                    modelo,
+                    pitch_acotado,
+                    entrada_wav,
+                    salida_wav,
+                    index_rate=index_acotado,
+                    protect=protect_acotado,
+                    f0method=metodo_f0,
                 )
 
             if not salida_wav.exists():

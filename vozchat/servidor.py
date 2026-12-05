@@ -83,6 +83,9 @@ class EstadoServidor:
     monitor_id: int | None = None
     modelo_rvc: str | None = None
     pitch_rvc: int = 0
+    rvc_index_rate: float = 0.75
+    rvc_protect: float = 0.33
+    rvc_modo: str = "rmvpe"
     siempre_visible: bool = False
     atajo_activo: bool = False
     cache_dir: Path | None = field(default_factory=carpeta_cache)
@@ -147,6 +150,9 @@ class SolicitudConfig(BaseModel):
     modelo_rvc: str | None = None
     desactivar_rvc: bool = False
     pitch_rvc: int | None = Field(default=None, ge=-12, le=12)
+    rvc_index_rate: float | None = Field(default=None, ge=0.0, le=1.0)
+    rvc_protect: float | None = Field(default=None, ge=0.0, le=0.5)
+    rvc_modo: str | None = None
 
 
 class SolicitudFrases(BaseModel):
@@ -216,6 +222,9 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "monitor_id": estado_actual.monitor_id,
                 "modelo_rvc": estado_actual.modelo_rvc,
                 "pitch_rvc": estado_actual.pitch_rvc,
+                "rvc_index_rate": estado_actual.rvc_index_rate,
+                "rvc_protect": estado_actual.rvc_protect,
+                "rvc_modo": estado_actual.rvc_modo,
                 "siempre_visible": estado_actual.siempre_visible,
                 "atajo_activo": estado_actual.atajo_activo,
                 "max_text_length": estado_actual.config.max_text_length,
@@ -260,10 +269,19 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     ) -> tuple[AudioGenerado, str, bool]:
         modelo_rvc = estado_actual.modelo_rvc
         pitch_rvc = estado_actual.pitch_rvc
+        rvc_index_rate = estado_actual.rvc_index_rate
+        rvc_protect = estado_actual.rvc_protect
+        rvc_modo = estado_actual.rvc_modo
 
         if modelo_rvc:
             clave_rvc = estado_actual.cache.construir_clave(
-                f"rvc:{modelo_rvc}:{pitch_rvc}", voz, velocidad, texto_limpio
+                (
+                    f"rvc:{modelo_rvc}:{pitch_rvc}"
+                    f":{rvc_index_rate:.2f}:{rvc_protect:.2f}:{rvc_modo}"
+                ),
+                voz,
+                velocidad,
+                texto_limpio,
             )
             rvc_cache = estado_actual.cache.obtener(clave_rvc)
             if rvc_cache is not None:
@@ -308,15 +326,16 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                     modelo_rvc,
                     pitch_rvc,
                     estado_actual.voces_dir,
+                    rvc_index_rate,
+                    rvc_protect,
+                    rvc_modo,
                 )
             except ErrorTTS as exc_rvc:
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
                     detail=str(exc_rvc),
                 ) from exc_rvc
-            clave_rvc = estado_actual.cache.construir_clave(
-                f"rvc:{modelo_rvc}:{pitch_rvc}", voz, velocidad, texto_limpio
-            )
+            assert clave_rvc is not None
             estado_actual.cache.guardar(clave_rvc, audio_rvc)
             return audio_rvc, "rvc", False
 
@@ -456,6 +475,17 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
         if body.pitch_rvc is not None:
             estado_actual.pitch_rvc = body.pitch_rvc
+        if body.rvc_index_rate is not None:
+            estado_actual.rvc_index_rate = body.rvc_index_rate
+        if body.rvc_protect is not None:
+            estado_actual.rvc_protect = body.rvc_protect
+        if body.rvc_modo is not None:
+            if body.rvc_modo not in {"rmvpe", "pm"}:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Modo RVC inválido (usa 'rmvpe' o 'pm').",
+                )
+            estado_actual.rvc_modo = body.rvc_modo
 
         return {
             "ok": True,
@@ -467,6 +497,9 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "monitor_id": estado_actual.monitor_id,
                 "modelo_rvc": estado_actual.modelo_rvc,
                 "pitch_rvc": estado_actual.pitch_rvc,
+                "rvc_index_rate": estado_actual.rvc_index_rate,
+                "rvc_protect": estado_actual.rvc_protect,
+                "rvc_modo": estado_actual.rvc_modo,
                 "siempre_visible": estado_actual.siempre_visible,
             },
         }

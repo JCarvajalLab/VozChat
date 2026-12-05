@@ -47,8 +47,9 @@ def test_convertir_con_rvc_con_mock(monkeypatch, tmp_path):
         def load_model(self, model_path, index_path=""):
             self.model_path = model_path
 
-        def set_params(self, f0up_key=0):
-            self.f0up_key = f0up_key
+        def set_params(self, **kwargs):
+            self.params = kwargs
+            self.f0up_key = kwargs.get("f0up_key", 0)
 
         def infer_file(self, entrada, salida):
             rvc._guardar_wav_int16(
@@ -97,8 +98,16 @@ def test_servidor_configura_y_usa_rvc_con_cache(monkeypatch, tmp_path):
     )
     llamadas_rvc = []
 
-    def fake_convertir(audio, nombre_modelo, pitch=0, directorio=None):
-        llamadas_rvc.append((nombre_modelo, pitch))
+    def fake_convertir(
+        audio,
+        nombre_modelo,
+        pitch=0,
+        directorio=None,
+        index_rate=0.75,
+        protect=0.33,
+        f0method="rmvpe",
+    ):
+        llamadas_rvc.append((nombre_modelo, pitch, index_rate, protect, f0method))
         return AudioGenerado(np.ones(50, dtype=np.float32) * 0.3, 24000)
 
     monkeypatch.setattr(servidor, "convertir_con_rvc", fake_convertir)
@@ -120,6 +129,28 @@ def test_servidor_configura_y_usa_rvc_con_cache(monkeypatch, tmp_path):
     assert r1.json()["desde_cache"] is False
     assert r2.json()["desde_cache"] is True
     assert len(llamadas_rvc) == 1
+    assert llamadas_rvc[0][2:] == (0.75, 0.33, "rmvpe")
+
+    cfg_tune = client.post(
+        "/api/config",
+        json={"rvc_modo": "pm", "rvc_index_rate": 0.8, "rvc_protect": 0.4},
+        headers=headers,
+    )
+    assert cfg_tune.status_code == 200
+    assert cfg_tune.json()["config"]["rvc_modo"] == "pm"
+
+    r3 = client.post("/api/hablar", json={"texto": "Hola RVC"}, headers=headers)
+    assert r3.status_code == 200
+    assert r3.json()["desde_cache"] is False
+    assert len(llamadas_rvc) == 2
+    assert llamadas_rvc[1][2:] == (0.8, 0.4, "pm")
+
+    bad_cfg = client.post(
+        "/api/config",
+        json={"rvc_modo": "harvest"},
+        headers=headers,
+    )
+    assert bad_cfg.status_code == 400
 
 
 def test_importar_voz_valida_extension_y_guarda_en_voces(monkeypatch, tmp_path):
