@@ -6,8 +6,8 @@
 [![CI](https://github.com/JCarvajalLab/VozChat/actions/workflows/ci.yml/badge.svg)](https://github.com/JCarvajalLab/VozChat/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/Release-v0.5.0-6366f1.svg)](https://github.com/JCarvajalLab/VozChat/releases)
 
-**Escribe texto en una ventana local y reprodúcelo por el micrófono virtual VB-Cable.**  
-Ideal para comunicarte en Discord, juegos o videollamadas cuando no puedes o prefieres no hablar por micrófono. 100% gratuito, local y open source.
+**Escribe texto en una ventana local y reprodúcelo por el micrófono virtual VB-Cable o los altavoces del PC.**  
+Ideal para comunicarte en Discord, juegos, videollamadas y como **herramienta gratuita de accesibilidad** para personas mudas, con afonía o dificultades del habla. 100% gratuito, local y open source.
 
 > **Versión actual:** [`v0.5.0`](https://github.com/JCarvajalLab/VozChat/releases/tag/v0.5.0) — Consulta la guía paso a paso en [`docs/INSTALACION.md`](docs/INSTALACION.md), o revisa [`docs/HISTORIAL.md`](docs/HISTORIAL.md), [`CHANGELOG.md`](CHANGELOG.md) y [`docs/PLAN.md`](docs/PLAN.md).
 
@@ -74,7 +74,7 @@ VozChat separa la aplicación base de las voces personalizadas (RVC) para que si
 - **Atajo global:** `Ctrl+Shift+Espacio` enfoca la ventana de VozChat desde cualquier juego/app, y **Fijar** la mantiene siempre visible.
 - **Corrector ortográfico nativo:** barra de sugerencias en español sin conexión (`ISpellChecker` de Windows) con clic por palabra o **Corregir todo**.
 - **Frases rápidas e historial:** botones editables para frases frecuentes e historial clicable que repite la frase y la recarga en la caja para editarla.
-- **Panel de estado:** semáforo verde/amarillo/rojo para VB-Cable, audífonos (monitor), Edge TTS, Piper y RVC, con prueba de sonido y medidor RMS.
+- **Accesibilidad y comunicación diaria:** usa la versión base (~46 MB, sin GPU ni RVC) como apoyo gratuito para personas mudas, con afonía o dificultades del habla, tanto en llamadas (`VB-Cable`) como en persona por los altavoces (**Escucharme**).
 
 ---
 
