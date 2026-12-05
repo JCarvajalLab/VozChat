@@ -38,6 +38,7 @@ from vozchat.cola import ColaMensajes, ElementoCola
 from vozchat.config import Configuracion, LimitadorTasa, validar_texto
 from vozchat.diagnostico import URL_DESCARGA_VBCABLE, ejecutar_diagnostico
 from vozchat.frases import cargar_frases_rapidas, guardar_frases_rapidas
+from vozchat.ortografia import sugerir_correcciones
 from vozchat.rutas import (
     carpeta_cache,
     carpeta_rvc,
@@ -165,6 +166,10 @@ class SolicitudConfig(BaseModel):
 
 class SolicitudFrases(BaseModel):
     frases: list[str] = Field(..., max_length=20)
+
+
+class SolicitudOrtografia(BaseModel):
+    texto: str = Field(default="", max_length=2000)
 
 
 def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
@@ -544,6 +549,11 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             estado_actual.frases_path, body.frases
         )
         return {"ok": True, "frases": list(estado_actual.frases_rapidas)}
+
+    @app.post("/api/ortografia", dependencies=[Depends(verificar_token)])
+    async def api_ortografia(body: SolicitudOrtografia) -> dict[str, object]:
+        recortado = body.texto[: estado_actual.config.max_text_length]
+        return {"sugerencias": sugerir_correcciones(recortado)}
 
     @app.delete("/api/historial", dependencies=[Depends(verificar_token)])
     async def api_limpiar_historial() -> dict[str, bool]:

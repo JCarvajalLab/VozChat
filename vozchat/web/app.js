@@ -3,6 +3,7 @@
   const token = tokenMeta ? tokenMeta.getAttribute("content") : "";
 
   const textoInput = document.getElementById("texto-input");
+  const barraOrtografia = document.getElementById("barra-ortografia");
   const contador = document.getElementById("contador-caracteres");
   const badgeCola = document.getElementById("badge-cola");
   const btnHablar = document.getElementById("btn-hablar");
@@ -67,6 +68,93 @@
   let maxCaracteres = 500;
   let frasesRapidas = [];
   let editandoFrases = false;
+  let timerOrtografia = null;
+  let reqOrtografiaId = 0;
+
+  function ocultarOrtografia() {
+    reqOrtografiaId += 1;
+    clearTimeout(timerOrtografia);
+    barraOrtografia.innerHTML = "";
+    barraOrtografia.classList.add("hidden");
+  }
+
+  function aplicarReemplazosOrtografia(lista) {
+    const ordenado = [...lista].sort((a, b) => b.inicio - a.inicio);
+    let texto = textoInput.value;
+    for (const s of ordenado) {
+      if (texto.slice(s.inicio, s.fin) === s.original) {
+        texto = texto.slice(0, s.inicio) + s.sugerencia + texto.slice(s.fin);
+      }
+    }
+    textoInput.value = texto;
+    actualizarContador();
+    textoInput.focus();
+    revisarOrtografia();
+  }
+
+  function renderOrtografia(sugerencias) {
+    barraOrtografia.innerHTML = "";
+    if (!sugerencias || sugerencias.length === 0) {
+      barraOrtografia.classList.add("hidden");
+      return;
+    }
+    barraOrtografia.classList.remove("hidden");
+
+    const label = document.createElement("span");
+    label.className = "spell-label";
+    label.textContent = "Sugerencias:";
+    barraOrtografia.appendChild(label);
+
+    for (const sug of sugerencias) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "spell-chip";
+      btn.textContent = `${sug.original} → ${sug.sugerencia}`;
+      btn.addEventListener("click", () => aplicarReemplazosOrtografia([sug]));
+      barraOrtografia.appendChild(btn);
+    }
+
+    if (sugerencias.length >= 2) {
+      const btnTodo = document.createElement("button");
+      btnTodo.type = "button";
+      btnTodo.className = "spell-fix-all";
+      btnTodo.textContent = "Corregir todo";
+      btnTodo.addEventListener("click", () => aplicarReemplazosOrtografia(sugerencias));
+      barraOrtografia.appendChild(btnTodo);
+    }
+  }
+
+  async function revisarOrtografia() {
+    const texto = textoInput.value;
+    if (!texto.trim()) {
+      ocultarOrtografia();
+      return;
+    }
+    const id = ++reqOrtografiaId;
+    try {
+      const data = await api("/api/ortografia", {
+        method: "POST",
+        body: JSON.stringify({ texto }),
+      });
+      if (id !== reqOrtografiaId) return;
+      renderOrtografia(data.sugerencias || []);
+    } catch {
+      if (id === reqOrtografiaId) {
+        barraOrtografia.classList.add("hidden");
+      }
+    }
+  }
+
+  function programarRevisionOrtografia() {
+    clearTimeout(timerOrtografia);
+    if (!textoInput.value.trim()) {
+      ocultarOrtografia();
+      return;
+    }
+    timerOrtografia = setTimeout(() => {
+      revisarOrtografia();
+    }, 350);
+  }
 
   async function api(ruta, opciones = {}) {
     const headers = {
@@ -170,6 +258,7 @@
         actualizarContador();
         textoInput.focus();
         textoInput.setSelectionRange(textoInput.value.length, textoInput.value.length);
+        revisarOrtografia();
         enviarTexto(item.texto);
       });
       li.appendChild(btn);
@@ -516,6 +605,7 @@
       if (textoOpcional === null) {
         textoInput.value = "";
         actualizarContador();
+        ocultarOrtografia();
       }
       renderHistorial(data.historial);
       actualizarColaBadge(data.pendientes || 0);
@@ -527,7 +617,10 @@
     }
   }
 
-  textoInput.addEventListener("input", actualizarContador);
+  textoInput.addEventListener("input", () => {
+    actualizarContador();
+    programarRevisionOrtografia();
+  });
   textoInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();

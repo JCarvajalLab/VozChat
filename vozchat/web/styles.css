@@ -324,6 +324,50 @@ input:focus-visible {
   outline-offset: 2px;
 }
 
+.spell-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.spell-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.spell-chip,
+.spell-fix-all {
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 0.76rem;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.spell-chip {
+  background: rgba(251, 191, 36, 0.12);
+  border: 1px solid rgba(251, 191, 36, 0.4);
+  color: #fde68a;
+}
+
+.spell-chip:hover {
+  background: rgba(251, 191, 36, 0.24);
+  border-color: rgba(251, 191, 36, 0.7);
+}
+
+.spell-fix-all {
+  background: rgba(99, 102, 241, 0.18);
+  border: 1px solid rgba(99, 102, 241, 0.45);
+  color: #c7d2fe;
+  font-weight: 600;
+}
+
+.spell-fix-all:hover {
+  background: rgba(99, 102, 241, 0.32);
+}
+
 .composer-footer {
   display: flex;
   justify-content: space-between;
