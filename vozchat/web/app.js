@@ -85,10 +85,19 @@
     contador.textContent = `${textoInput.value.length} / ${maxCaracteres}`;
   }
 
+  let colaTimer = null;
+
   function actualizarColaBadge(pendientes) {
-    if (pendientes > 0) {
+    if (colaTimer) {
+      clearTimeout(colaTimer);
+      colaTimer = null;
+    }
+    if (pendientes > 1) {
       badgeCola.textContent = `En cola: ${pendientes}`;
       badgeCola.classList.remove("hidden");
+      colaTimer = setTimeout(() => {
+        badgeCola.classList.add("hidden");
+      }, 2500);
     } else {
       badgeCola.classList.add("hidden");
     }
@@ -479,7 +488,7 @@
       actualizarColaBadge(data.pendientes || 0);
       const origen = data.desde_cache ? " (caché)" : "";
       const motor = data.motor === "piper" ? " [Piper offline]" : "";
-      mostrarFeedback(`En cola / reproduciendo${motor}${origen}.`);
+      mostrarFeedback(`Reproduciendo${motor}${origen}.`);
     } catch (err) {
       mostrarFeedback(err.message, true);
     }

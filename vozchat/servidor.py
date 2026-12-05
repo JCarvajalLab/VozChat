@@ -365,10 +365,17 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             texto_limpio, voz, velocidad, volumen
         )
 
+        if motor == "rvc" and estado_actual.modelo_rvc:
+            etiqueta_voz = f"RVC: {estado_actual.modelo_rvc}"
+        elif motor == "edge":
+            etiqueta_voz = voz
+        else:
+            etiqueta_voz = "Piper (offline)"
+
         entrada = {
             "id": secrets.token_hex(4),
             "texto": texto_limpio,
-            "voz": voz if motor == "edge" else "Piper (offline)",
+            "voz": etiqueta_voz,
             "hora": datetime.now().strftime("%H:%M:%S"),
         }
         clave_texto = texto_limpio.casefold()

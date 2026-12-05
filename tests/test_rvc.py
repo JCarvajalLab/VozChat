@@ -116,6 +116,7 @@ def test_servidor_configura_y_usa_rvc_con_cache(monkeypatch, tmp_path):
     r2 = client.post("/api/hablar", json={"texto": "Hola RVC"}, headers=headers)
     assert r1.status_code == 200
     assert r1.json()["motor"] == "rvc"
+    assert r1.json()["entrada"]["voz"] == "RVC: mi_voz"
     assert r1.json()["desde_cache"] is False
     assert r2.json()["desde_cache"] is True
     assert len(llamadas_rvc) == 1
