@@ -468,6 +468,13 @@ input:focus-visible {
   gap: 6px 10px;
 }
 
+.audio-bottom-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: end;
+}
+
 .control-group {
   display: flex;
   flex-direction: column;
