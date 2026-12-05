@@ -608,6 +608,13 @@ input[type="range"] {
   margin-top: 2px;
 }
 
+.rvc-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+
 @media (max-width: 740px) {
   .workspace-grid {
     grid-template-columns: 1fr;

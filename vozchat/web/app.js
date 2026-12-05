@@ -221,12 +221,29 @@
         });
         li.appendChild(btn);
       } else if (item.accion === "descargar_rvc_bat") {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "btn btn-primary btn-sm diag-action";
-        btn.textContent = "Guardar instalar_rvc.bat";
-        btn.addEventListener("click", () => descargarInstaladorRvc());
-        li.appendChild(btn);
+        const filaBtns = document.createElement("div");
+        filaBtns.className = "header-actions";
+        const btnInst = document.createElement("button");
+        btnInst.type = "button";
+        btnInst.className = "btn btn-primary btn-sm diag-action";
+        btnInst.textContent = "Instalar RVC";
+        btnInst.addEventListener("click", () => iniciarInstalacionRvc(li));
+        const btnBat = document.createElement("button");
+        btnBat.type = "button";
+        btnBat.className = "btn btn-secondary btn-sm diag-action";
+        btnBat.textContent = "Guardar .bat";
+        btnBat.addEventListener("click", () => descargarInstaladorRvc());
+        filaBtns.appendChild(btnInst);
+        filaBtns.appendChild(btnBat);
+        li.appendChild(filaBtns);
+
+        const barraWrap = document.createElement("div");
+        barraWrap.id = "rvc-progreso-wrap";
+        barraWrap.className = "rvc-progress hidden";
+        barraWrap.innerHTML =
+          '<div class="meter-track"><div id="rvc-progreso-fill" class="meter-fill"></div></div>' +
+          '<span id="rvc-progreso-texto" class="diag-msg"></span>';
+        li.appendChild(barraWrap);
       } else if (item.accion === "desinstalar_rvc") {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -337,6 +354,43 @@
     } catch (err) {
       mostrarFeedback(err.message, true);
     }
+  }
+
+  async function iniciarInstalacionRvc() {
+    try {
+      await api("/api/rvc/instalar", { method: "POST" });
+      mostrarFeedback("Instalando RVC en .venv-rvc...");
+      await sondearProgresoRvc();
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function sondearProgresoRvc() {
+    const wrap = document.getElementById("rvc-progreso-wrap");
+    const fill = document.getElementById("rvc-progreso-fill");
+    const txt = document.getElementById("rvc-progreso-texto");
+    if (wrap) wrap.classList.remove("hidden");
+
+    const timer = setInterval(async () => {
+      try {
+        const p = await api("/api/rvc/progreso");
+        if (fill) fill.style.width = `${p.porcentaje || 0}%`;
+        if (txt) txt.textContent = p.error || p.mensaje || "Instalando...";
+
+        if (!p.activo) {
+          clearInterval(timer);
+          if (p.error) {
+            mostrarFeedback(p.error, true);
+          } else if (p.porcentaje === 100) {
+            mostrarFeedback("¡RVC instalado correctamente!");
+            await cargarEstado(false);
+          }
+        }
+      } catch {
+        clearInterval(timer);
+      }
+    }, 1500);
   }
 
   async function desinstalarRvc() {

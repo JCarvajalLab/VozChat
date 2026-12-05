@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import io
 import os
 import re
 import secrets
 import shutil
+import subprocess
+import sys
+import threading
+import urllib.request
 import webbrowser
+import zipfile
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -84,6 +90,14 @@ class EstadoServidor:
     rvc_dir: Path = field(default_factory=carpeta_rvc)
     on_top_callback: Callable[[bool], None] | None = None
     elegir_ruta_rvc_callback: Callable[[], str | None] | None = None
+    rvc_progreso: dict[str, object] = field(
+        default_factory=lambda: {
+            "activo": False,
+            "porcentaje": 0,
+            "mensaje": "",
+            "error": None,
+        }
+    )
     historial: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=30))
     voces_cache: list[dict[str, str]] | None = None
     frases_rapidas: list[str] = field(init=False)
@@ -580,7 +594,124 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         estado_actual.modelo_rvc = None
         if estado_actual.rvc_dir.exists():
             shutil.rmtree(estado_actual.rvc_dir)
+        estado_actual.rvc_progreso = {
+            "activo": False,
+            "porcentaje": 0,
+            "mensaje": "",
+            "error": None,
+        }
         return {"ok": True}
+
+    def _instalar_rvc_worker() -> None:
+        rvc_dir = estado_actual.rvc_dir
+        python_sys = sys.executable if not getattr(sys, "frozen", False) else shutil.which("python")
+        if not python_sys:
+            estado_actual.rvc_progreso = {
+                "activo": False,
+                "porcentaje": 0,
+                "mensaje": "",
+                "error": "No se encontró Python 3.11 en el sistema para crear .venv-rvc.",
+            }
+            return
+
+        def _set(pct: int, msg: str) -> None:
+            estado_actual.rvc_progreso = {
+                "activo": True,
+                "porcentaje": pct,
+                "mensaje": msg,
+                "error": None,
+            }
+
+        try:
+            _set(10, "Creando entorno aislado .venv-rvc...")
+            subprocess.run([python_sys, "-m", "venv", str(rvc_dir)], check=True)
+            py_rvc = str(rvc_dir / "Scripts" / "python.exe")
+            pip_rvc = str(rvc_dir / "Scripts" / "pip.exe")
+
+            _set(20, "Preparando pip 24.0 en .venv-rvc...")
+            subprocess.run([py_rvc, "-m", "pip", "install", "pip==24.0", "-q"], check=True)
+
+            _set(35, "Descargando e instalando PyTorch CUDA (~2.5 GB)...")
+            subprocess.run(
+                [
+                    pip_rvc,
+                    "install",
+                    "torch",
+                    "torchaudio",
+                    "--index-url",
+                    "https://download.pytorch.org/whl/cu124",
+                ],
+                check=True,
+            )
+
+            _set(65, "Instalando rvc-python y dependencias de audio...")
+            subprocess.run([pip_rvc, "install", "rvc-python", "--no-deps"], check=True)
+            subprocess.run(
+                [
+                    pip_rvc,
+                    "install",
+                    "av",
+                    "faiss-cpu==1.7.3",
+                    "ffmpeg-python",
+                    "loguru",
+                    "numpy<=1.23.5",
+                    "omegaconf>=2.3.0",
+                    "hydra-core>=1.3.2",
+                    "praat-parselmouth",
+                    "pyworld",
+                    "soundfile",
+                    "torchcrepe",
+                    "sacrebleu",
+                    "bitarray",
+                ],
+                check=True,
+            )
+
+            _set(85, "Descargando y descomprimiendo fairseq...")
+            url_fs = "https://github.com/One-sixth/fairseq/archive/main.zip"
+            with urllib.request.urlopen(url_fs, timeout=60) as resp:  # noqa: S310
+                zip_bytes = resp.read()
+            destino_fs = rvc_dir / "Lib" / "site-packages" / "fairseq"
+            if destino_fs.exists():
+                shutil.rmtree(destino_fs)
+            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+                for miembro in zf.namelist():
+                    if miembro.startswith("fairseq-main/fairseq/") and not miembro.endswith("/"):
+                        rel = miembro[len("fairseq-main/fairseq/") :]
+                        salida = destino_fs / rel
+                        salida.parent.mkdir(parents=True, exist_ok=True)
+                        salida.write_bytes(zf.read(miembro))
+
+            estado_actual.rvc_progreso = {
+                "activo": False,
+                "porcentaje": 100,
+                "mensaje": "RVC instalado correctamente.",
+                "error": None,
+            }
+        except Exception as exc:  # noqa: BLE001
+            estado_actual.rvc_progreso = {
+                "activo": False,
+                "porcentaje": 0,
+                "mensaje": "",
+                "error": f"Error al instalar RVC: {exc}",
+            }
+
+    @app.post("/api/rvc/instalar", dependencies=[Depends(verificar_token)])
+    async def api_instalar_rvc() -> dict[str, object]:
+        if estado_actual.rvc_progreso.get("activo"):
+            return {"ok": True, "progreso": estado_actual.rvc_progreso}
+        estado_actual.rvc_progreso = {
+            "activo": True,
+            "porcentaje": 5,
+            "mensaje": "Iniciando instalación de RVC...",
+            "error": None,
+        }
+        threading.Thread(target=_instalar_rvc_worker, daemon=True).start()
+        return {"ok": True, "progreso": estado_actual.rvc_progreso}
+
+    @app.get("/api/rvc/progreso", dependencies=[Depends(verificar_token)])
+    async def api_progreso_rvc() -> dict[str, object]:
+        return dict(estado_actual.rvc_progreso)
 
     @app.post("/api/sistema/abrir-vbcable", dependencies=[Depends(verificar_token)])
     async def api_abrir_vbcable() -> dict[str, object]:

@@ -176,3 +176,7 @@ def test_guardar_y_desinstalar_rvc_y_abrir_vbcable(monkeypatch, tmp_path):
     vb = client.post("/api/sistema/abrir-vbcable", headers=headers)
     assert vb.status_code == 200
     assert abiertas == ["https://vb-audio.com/Cable/"]
+
+    prog = client.get("/api/rvc/progreso", headers=headers)
+    assert prog.status_code == 200
+    assert prog.json()["activo"] is False
