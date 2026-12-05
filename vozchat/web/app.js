@@ -40,6 +40,7 @@
   const listaHistorial = document.getElementById("lista-historial");
   const btnLimpiarHistorial = document.getElementById("btn-limpiar-historial");
   const listaDiag = document.getElementById("lista-diagnostico");
+  const diagFeedback = document.getElementById("diag-feedback");
   const btnRevisar = document.getElementById("btn-revisar");
   const btnProbar = document.getElementById("btn-probar");
   const meterFill = document.getElementById("meter-fill");
@@ -842,7 +843,37 @@
     renderHistorial([]);
   });
 
-  btnRevisar.addEventListener("click", () => cargarEstado(true));
+  function mostrarDiagFeedback(mensaje, esError = false) {
+    diagFeedback.textContent = mensaje;
+    diagFeedback.classList.toggle("error", esError);
+    diagFeedback.classList.toggle("hidden", !mensaje);
+  }
+
+  btnRevisar.addEventListener("click", async () => {
+    btnRevisar.disabled = true;
+    btnRevisar.textContent = "Revisando...";
+    mostrarDiagFeedback("Comprobando VB-Cable, audífonos, TTS y RVC...");
+    try {
+      await cargarEstado(true);
+      const hora = new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+      const hayCriticos = estadoPillDot.classList.contains("dot-rojo");
+      mostrarDiagFeedback(
+        hayCriticos
+          ? `Última revisión (${hora}): hay puntos críticos por revisar.`
+          : `Última revisión (${hora}): diagnóstico actualizado.`,
+        hayCriticos
+      );
+    } catch (err) {
+      mostrarDiagFeedback(err.message, true);
+    } finally {
+      btnRevisar.disabled = false;
+      btnRevisar.textContent = "Revisar de nuevo";
+    }
+  });
   tabEscribir.addEventListener("click", () => cambiarVista("escribir"));
   tabEstado.addEventListener("click", () => cambiarVista("estado"));
   btnIrDiagnostico.addEventListener("click", () => cambiarVista("estado"));
@@ -851,17 +882,20 @@
   btnProbar.addEventListener("click", async () => {
     try {
       mostrarFeedback("Enviando audio de prueba...");
+      mostrarDiagFeedback("Enviando audio de prueba por VB-Cable...");
       const data = await api("/api/probar", { method: "POST" });
       const pct = Math.round((data.nivel || 0) * 100);
       meterFill.style.width = `${pct}%`;
       meterValor.textContent = `${pct}%`;
       mostrarFeedback("Prueba enviada por VB-Cable.");
+      mostrarDiagFeedback("Prueba de sonido enviada por VB-Cable.");
       setTimeout(() => {
         meterFill.style.width = "0%";
         meterValor.textContent = "0%";
       }, 2200);
     } catch (err) {
       mostrarFeedback(err.message, true);
+      mostrarDiagFeedback(err.message, true);
     }
   });
 

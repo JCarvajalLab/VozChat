@@ -637,6 +637,16 @@ input[type="range"]:disabled {
 }
 
 /* Diagnostic view */
+.diag-feedback {
+  margin: 0 0 10px;
+  font-size: 0.8rem;
+  color: var(--teal);
+}
+
+.diag-feedback.error {
+  color: var(--rojo);
+}
+
 .meter-row {
   display: flex;
   align-items: center;

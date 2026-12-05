@@ -191,9 +191,16 @@
         </div>
         <div class="header-actions">
           <button id="btn-probar" class="btn btn-primary btn-sm" type="button">Probar sonido</button>
-          <button id="btn-revisar" class="btn btn-secondary btn-sm" type="button">Revisar de nuevo</button>
+          <button
+            id="btn-revisar"
+            class="btn btn-secondary btn-sm"
+            type="button"
+            title="Vuelve a comprobar VB-Cable, audífonos, conexión TTS y RVC"
+          >Revisar de nuevo</button>
         </div>
       </div>
+
+      <p id="diag-feedback" class="diag-feedback hidden" aria-live="polite"></p>
 
       <div class="meter-row">
         <span class="meter-label">Nivel de prueba</span>
