@@ -3,7 +3,9 @@
   const token = tokenMeta ? tokenMeta.getAttribute("content") : "";
 
   const textoInput = document.getElementById("texto-input");
+  const barraOrtografia = document.getElementById("barra-ortografia");
   const contador = document.getElementById("contador-caracteres");
+  const badgeCola = document.getElementById("badge-cola");
   const btnHablar = document.getElementById("btn-hablar");
   const btnDetener = document.getElementById("btn-detener");
   const feedback = document.getElementById("feedback-msg");
@@ -13,20 +15,144 @@
   const rangeVolumen = document.getElementById("range-volumen");
   const valVolumen = document.getElementById("val-volumen");
   const selectMonitor = document.getElementById("select-monitor");
+  const selectRvc = document.getElementById("select-rvc");
+  const btnAbrirVoces = document.getElementById("btn-abrir-voces");
+  const btnRecargarVoces = document.getElementById("btn-recargar-voces");
+  const btnInstalarRvc = document.getElementById("btn-instalar-rvc");
+  const rangePitch = document.getElementById("range-pitch");
+  const valPitch = document.getElementById("val-pitch");
+  const selectRvcModo = document.getElementById("select-rvc-modo");
+  const rangeRvcIndex = document.getElementById("range-rvc-index");
+  const valRvcIndex = document.getElementById("val-rvc-index");
+  const rangeRvcProtect = document.getElementById("range-rvc-protect");
+  const valRvcProtect = document.getElementById("val-rvc-protect");
+  const chkRvcManual = document.getElementById("chk-rvc-manual");
+  const chkSiempreVisible = document.getElementById("chk-siempre-visible");
+  const badgeAtajo = document.getElementById("badge-atajo");
+  const listaFrases = document.getElementById("lista-frases");
+  const btnEditarFrases = document.getElementById("btn-editar-frases");
+  const editorFrases = document.getElementById("editor-frases");
+  const inputNuevaFrase = document.getElementById("input-nueva-frase");
+  const btnAgregarFrase = document.getElementById("btn-agregar-frase");
   const listaHistorial = document.getElementById("lista-historial");
   const btnLimpiarHistorial = document.getElementById("btn-limpiar-historial");
   const listaDiag = document.getElementById("lista-diagnostico");
+  const diagFeedback = document.getElementById("diag-feedback");
   const btnRevisar = document.getElementById("btn-revisar");
   const btnProbar = document.getElementById("btn-probar");
   const meterFill = document.getElementById("meter-fill");
   const meterValor = document.getElementById("meter-valor");
   const alertaCritica = document.getElementById("alerta-critica");
   const alertaCriticaTexto = document.getElementById("alerta-critica-texto");
-  const btnEstadoPill = document.getElementById("btn-estado-pill");
+  const btnDescargarVbCableAlerta = document.getElementById("btn-descargar-vbcable-alerta");
+  const btnIrDiagnostico = document.getElementById("btn-ir-diagnostico");
+  const tabEscribir = document.getElementById("tab-escribir");
+  const tabEstado = document.getElementById("tab-estado");
+  const vistaEscribir = document.getElementById("vista-escribir");
+  const estadoPillDot = document.getElementById("estado-pill-dot");
   const estadoPillTexto = document.getElementById("estado-pill-texto");
   const panelEstado = document.getElementById("panel-estado");
 
+  function cambiarVista(vista) {
+    const mostrarEstado = vista === "estado";
+    vistaEscribir.classList.toggle("hidden", mostrarEstado);
+    panelEstado.classList.toggle("hidden", !mostrarEstado);
+    tabEscribir.classList.toggle("active", !mostrarEstado);
+    tabEstado.classList.toggle("active", mostrarEstado);
+    tabEscribir.setAttribute("aria-pressed", String(!mostrarEstado));
+    tabEstado.setAttribute("aria-pressed", String(mostrarEstado));
+  }
+
   let maxCaracteres = 500;
+  let frasesRapidas = [];
+  let editandoFrases = false;
+  let timerOrtografia = null;
+  let reqOrtografiaId = 0;
+
+  function ocultarOrtografia() {
+    reqOrtografiaId += 1;
+    clearTimeout(timerOrtografia);
+    barraOrtografia.innerHTML = "";
+    barraOrtografia.classList.add("hidden");
+  }
+
+  function aplicarReemplazosOrtografia(lista) {
+    const ordenado = [...lista].sort((a, b) => b.inicio - a.inicio);
+    let texto = textoInput.value;
+    for (const s of ordenado) {
+      if (texto.slice(s.inicio, s.fin) === s.original) {
+        texto = texto.slice(0, s.inicio) + s.sugerencia + texto.slice(s.fin);
+      }
+    }
+    textoInput.value = texto;
+    actualizarContador();
+    textoInput.focus();
+    revisarOrtografia();
+  }
+
+  function renderOrtografia(sugerencias) {
+    barraOrtografia.innerHTML = "";
+    if (!sugerencias || sugerencias.length === 0) {
+      barraOrtografia.classList.add("hidden");
+      return;
+    }
+    barraOrtografia.classList.remove("hidden");
+
+    const label = document.createElement("span");
+    label.className = "spell-label";
+    label.textContent = "Sugerencias:";
+    barraOrtografia.appendChild(label);
+
+    for (const sug of sugerencias) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "spell-chip";
+      btn.textContent = `${sug.original} → ${sug.sugerencia}`;
+      btn.addEventListener("click", () => aplicarReemplazosOrtografia([sug]));
+      barraOrtografia.appendChild(btn);
+    }
+
+    if (sugerencias.length >= 2) {
+      const btnTodo = document.createElement("button");
+      btnTodo.type = "button";
+      btnTodo.className = "spell-fix-all";
+      btnTodo.textContent = "Corregir todo";
+      btnTodo.addEventListener("click", () => aplicarReemplazosOrtografia(sugerencias));
+      barraOrtografia.appendChild(btnTodo);
+    }
+  }
+
+  async function revisarOrtografia() {
+    const texto = textoInput.value;
+    if (!texto.trim()) {
+      ocultarOrtografia();
+      return;
+    }
+    const id = ++reqOrtografiaId;
+    try {
+      const data = await api("/api/ortografia", {
+        method: "POST",
+        body: JSON.stringify({ texto }),
+      });
+      if (id !== reqOrtografiaId) return;
+      renderOrtografia(data.sugerencias || []);
+    } catch {
+      if (id === reqOrtografiaId) {
+        barraOrtografia.classList.add("hidden");
+      }
+    }
+  }
+
+  function programarRevisionOrtografia() {
+    clearTimeout(timerOrtografia);
+    if (!textoInput.value.trim()) {
+      ocultarOrtografia();
+      return;
+    }
+    timerOrtografia = setTimeout(() => {
+      revisarOrtografia();
+    }, 350);
+  }
 
   async function api(ruta, opciones = {}) {
     const headers = {
@@ -51,6 +177,59 @@
     contador.textContent = `${textoInput.value.length} / ${maxCaracteres}`;
   }
 
+  let colaTimer = null;
+
+  function actualizarColaBadge(pendientes) {
+    if (colaTimer) {
+      clearTimeout(colaTimer);
+      colaTimer = null;
+    }
+    if (pendientes > 1) {
+      badgeCola.textContent = `En cola: ${pendientes}`;
+      badgeCola.classList.remove("hidden");
+      colaTimer = setTimeout(() => {
+        badgeCola.classList.add("hidden");
+      }, 2500);
+    } else {
+      badgeCola.classList.add("hidden");
+    }
+  }
+
+  function renderFrases() {
+    listaFrases.innerHTML = "";
+    for (let i = 0; i < frasesRapidas.length; i++) {
+      const frase = frasesRapidas[i];
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "quick-chip";
+      btn.textContent = frase;
+
+      if (editandoFrases) {
+        const x = document.createElement("span");
+        x.className = "quick-chip-remove";
+        x.textContent = "×";
+        btn.appendChild(x);
+        btn.title = "Quitar frase rápida";
+        btn.addEventListener("click", async () => {
+          const nuevas = frasesRapidas.filter((_, idx) => idx !== i);
+          await guardarFrases(nuevas);
+        });
+      } else {
+        btn.addEventListener("click", () => enviarTexto(frase));
+      }
+      listaFrases.appendChild(btn);
+    }
+  }
+
+  async function guardarFrases(nuevas) {
+    const data = await api("/api/frases", {
+      method: "PUT",
+      body: JSON.stringify({ frases: nuevas }),
+    });
+    frasesRapidas = data.frases || [];
+    renderFrases();
+  }
+
   function renderHistorial(items) {
     listaHistorial.innerHTML = "";
     if (!items || items.length === 0) {
@@ -72,7 +251,14 @@
       metaSpan.textContent = `${item.hora} · ${item.voz}`;
       btn.appendChild(textoSpan);
       btn.appendChild(metaSpan);
-      btn.addEventListener("click", () => enviarTexto(item.texto));
+      btn.addEventListener("click", () => {
+        textoInput.value = item.texto;
+        actualizarContador();
+        textoInput.focus();
+        textoInput.setSelectionRange(textoInput.value.length, textoInput.value.length);
+        revisarOrtografia();
+        enviarTexto(item.texto);
+      });
       li.appendChild(btn);
       listaHistorial.appendChild(li);
     }
@@ -82,21 +268,27 @@
     listaDiag.innerHTML = "";
     const tieneAmarillo = diag.items.some((i) => i.estado === "amarillo");
 
-    btnEstadoPill.className = "status-pill";
+    estadoPillDot.className = "dot";
     if (diag.tiene_criticos) {
-      btnEstadoPill.classList.add("status-rojo");
-      estadoPillTexto.textContent = "Revisar VB-Cable / TTS";
+      estadoPillDot.classList.add("dot-rojo");
+      estadoPillTexto.textContent = "Estado (Revisar)";
       alertaCritica.classList.remove("hidden");
       const rojo = diag.items.find((i) => i.estado === "rojo");
       alertaCriticaTexto.textContent = rojo ? rojo.mensaje : "Hay un problema de audio.";
+      const faltaCable = diag.items.some(
+        (i) => i.id === "vb_cable" && i.estado === "rojo"
+      );
+      btnDescargarVbCableAlerta.classList.toggle("hidden", !faltaCable);
     } else if (tieneAmarillo) {
-      btnEstadoPill.classList.add("status-amarillo");
-      estadoPillTexto.textContent = "Salida alternativa";
+      estadoPillDot.classList.add("dot-amarillo");
+      estadoPillTexto.textContent = "Estado";
       alertaCritica.classList.add("hidden");
+      btnDescargarVbCableAlerta.classList.add("hidden");
     } else {
-      btnEstadoPill.classList.add("status-verde");
-      estadoPillTexto.textContent = "Todo listo";
+      estadoPillDot.classList.add("dot-verde");
+      estadoPillTexto.textContent = "Estado (OK)";
       alertaCritica.classList.add("hidden");
+      btnDescargarVbCableAlerta.classList.add("hidden");
     }
 
     for (const item of diag.items) {
@@ -114,14 +306,13 @@
       li.appendChild(titulo);
       li.appendChild(msg);
 
-      if (item.accion === "descargar_vbcable" && item.url) {
-        const link = document.createElement("a");
-        link.href = item.url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.className = "btn btn-primary btn-sm diag-action";
-        link.textContent = "Descargar VB-Cable";
-        li.appendChild(link);
+      if (item.accion === "descargar_vbcable") {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-primary btn-sm diag-action";
+        btn.textContent = "Descargar VB-Cable";
+        btn.addEventListener("click", () => abrirWebVbCable());
+        li.appendChild(btn);
       } else if (item.accion === "usar_cable_input") {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -138,6 +329,37 @@
             mostrarFeedback(err.message, true);
           }
         });
+        li.appendChild(btn);
+      } else if (item.accion === "descargar_rvc_bat") {
+        const filaBtns = document.createElement("div");
+        filaBtns.className = "header-actions";
+        const btnInst = document.createElement("button");
+        btnInst.type = "button";
+        btnInst.className = "btn btn-primary btn-sm diag-action";
+        btnInst.textContent = "Instalar RVC";
+        btnInst.addEventListener("click", () => iniciarInstalacionRvc(li));
+        const btnBat = document.createElement("button");
+        btnBat.type = "button";
+        btnBat.className = "btn btn-secondary btn-sm diag-action";
+        btnBat.textContent = "Guardar .bat";
+        btnBat.addEventListener("click", () => descargarInstaladorRvc());
+        filaBtns.appendChild(btnInst);
+        filaBtns.appendChild(btnBat);
+        li.appendChild(filaBtns);
+
+        const barraWrap = document.createElement("div");
+        barraWrap.id = "rvc-progreso-wrap";
+        barraWrap.className = "rvc-progress hidden";
+        barraWrap.innerHTML =
+          '<div class="meter-track"><div id="rvc-progreso-fill" class="meter-fill"></div></div>' +
+          '<span id="rvc-progreso-texto" class="diag-msg"></span>';
+        li.appendChild(barraWrap);
+      } else if (item.accion === "desinstalar_rvc") {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-secondary btn-sm diag-action";
+        btn.textContent = "Desinstalar RVC";
+        btn.addEventListener("click", () => desinstalarRvc());
         li.appendChild(btn);
       }
 
@@ -163,6 +385,156 @@
         opt.selected = true;
       }
       selectMonitor.appendChild(opt);
+    }
+  }
+
+  function renderRvc(rvcInfo, config) {
+    const modeloActivo = config.modelo_rvc;
+    const pitchActivo = config.pitch_rvc;
+    selectRvc.innerHTML = "";
+    const optOff = document.createElement("option");
+    optOff.value = "";
+    const modelos = (rvcInfo && rvcInfo.modelos) || [];
+    optOff.textContent =
+      modelos.length === 0
+        ? "Desactivada (sin modelos en voces/)"
+        : "Desactivada (voz base)";
+    selectRvc.appendChild(optOff);
+
+    for (const m of modelos) {
+      const opt = document.createElement("option");
+      opt.value = m.nombre;
+      opt.textContent = m.tiene_index ? `${m.nombre} (.pth + .index)` : `${m.nombre} (.pth)`;
+      if (modeloActivo && m.nombre === modeloActivo) {
+        opt.selected = true;
+      }
+      selectRvc.appendChild(opt);
+    }
+
+    const pitch = Number(pitchActivo || 0);
+    rangePitch.value = String(pitch);
+    valPitch.textContent = `${pitch > 0 ? "+" : ""}${pitch} st`;
+
+    selectRvcModo.value = config.rvc_modo || "rmvpe";
+    const idxPct = Math.round(
+      (config.rvc_index_rate !== undefined ? config.rvc_index_rate : 0.75) * 100
+    );
+    rangeRvcIndex.value = String(idxPct);
+    valRvcIndex.textContent = `${idxPct}%`;
+
+    const protVal = Number(
+      config.rvc_protect !== undefined ? config.rvc_protect : 0.33
+    );
+    rangeRvcProtect.value = String(Math.round(protVal * 100));
+    valRvcProtect.textContent = protVal.toFixed(2);
+
+    const rvcManual = Boolean(config.rvc_manual);
+    chkRvcManual.checked = rvcManual;
+    selectRvcModo.disabled = !rvcManual;
+    rangeRvcIndex.disabled = !rvcManual;
+    rangeRvcProtect.disabled = !rvcManual;
+
+    const rvcActivo = Boolean(modeloActivo);
+    selectVoz.disabled = rvcActivo;
+    selectVoz.title = rvcActivo
+      ? "Desactivado mientras usas una voz personalizada RVC"
+      : "";
+
+    const backendRvcOk = Boolean(rvcInfo && rvcInfo.backend_disponible);
+    btnInstalarRvc.classList.toggle("hidden", backendRvcOk);
+  }
+
+  async function abrirWebVbCable() {
+    try {
+      await api("/api/sistema/abrir-vbcable", { method: "POST" });
+      mostrarFeedback("Abriendo vb-audio.com/Cable/ en tu navegador...");
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function descargarInstaladorRvc() {
+    try {
+      mostrarFeedback("Elige dónde guardar instalar_rvc.bat...");
+      const res = await api("/api/rvc/guardar-instalador", { method: "POST" });
+      if (res.cancelado) {
+        mostrarFeedback("Guardado cancelado.");
+        return;
+      }
+      if (res.ruta) {
+        mostrarFeedback(`Guardado en: ${res.ruta}`);
+        return;
+      }
+
+      const resp = await fetch("/api/rvc/descargar-instalador", {
+        headers: { "X-VozChat-Token": token },
+      });
+      if (!resp.ok) {
+        throw new Error("No se pudo descargar instalar_rvc.bat.");
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "instalar_rvc.bat";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      mostrarFeedback("Descargado instalar_rvc.bat. Ejecútalo junto a VozChat.exe.");
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function iniciarInstalacionRvc() {
+    try {
+      await api("/api/rvc/instalar", { method: "POST" });
+      mostrarFeedback("Instalando RVC en .venv-rvc...");
+      await sondearProgresoRvc();
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function sondearProgresoRvc() {
+    const wrap = document.getElementById("rvc-progreso-wrap");
+    const fill = document.getElementById("rvc-progreso-fill");
+    const txt = document.getElementById("rvc-progreso-texto");
+    if (wrap) wrap.classList.remove("hidden");
+
+    const timer = setInterval(async () => {
+      try {
+        const p = await api("/api/rvc/progreso");
+        if (fill) fill.style.width = `${p.porcentaje || 0}%`;
+        if (txt) txt.textContent = p.error || p.mensaje || "Instalando...";
+
+        if (!p.activo) {
+          clearInterval(timer);
+          if (p.error) {
+            mostrarFeedback(p.error, true);
+          } else if (p.porcentaje === 100) {
+            mostrarFeedback("¡RVC instalado correctamente!");
+            await cargarEstado(false);
+          }
+        }
+      } catch {
+        clearInterval(timer);
+      }
+    }, 1500);
+  }
+
+  async function desinstalarRvc() {
+    if (!window.confirm("¿Eliminar la carpeta .venv-rvc para desinstalar RVC?")) {
+      return;
+    }
+    try {
+      mostrarFeedback("Desinstalando RVC...");
+      await api("/api/rvc/desinstalar", { method: "POST" });
+      await cargarEstado(false);
+      mostrarFeedback("RVC desinstalado correctamente.");
+    } catch (err) {
+      mostrarFeedback(err.message, true);
     }
   }
 
@@ -197,8 +569,18 @@
     const volPct = Math.round(data.config.volumen * 100);
     rangeVolumen.value = String(volPct);
     valVolumen.textContent = `${volPct}%`;
+    chkSiempreVisible.checked = Boolean(data.config.siempre_visible);
+    badgeAtajo.classList.toggle("activo", Boolean(data.config.atajo_activo));
+
+    frasesRapidas = data.frases_rapidas || [];
+    renderFrases();
+
+    if (data.cola) {
+      actualizarColaBadge(data.cola.pendientes || 0);
+    }
 
     renderMonitor(data.dispositivos, data.config.monitor_id);
+    renderRvc(data.rvc, data.config);
     renderDiagnostico(data.diagnostico);
     renderHistorial(data.historial);
     if (selectVoz.options.length === 0) {
@@ -213,7 +595,7 @@
       return;
     }
     try {
-      mostrarFeedback("Generando voz...");
+      mostrarFeedback("Preparando voz...");
       const data = await api("/api/hablar", {
         method: "POST",
         body: JSON.stringify({ texto }),
@@ -221,15 +603,22 @@
       if (textoOpcional === null) {
         textoInput.value = "";
         actualizarContador();
+        ocultarOrtografia();
       }
       renderHistorial(data.historial);
-      mostrarFeedback("Reproduciendo por VB-Cable.");
+      actualizarColaBadge(data.pendientes || 0);
+      const origen = data.desde_cache ? " (caché)" : "";
+      const motor = data.motor === "piper" ? " [Piper offline]" : "";
+      mostrarFeedback(`Reproduciendo${motor}${origen}.`);
     } catch (err) {
       mostrarFeedback(err.message, true);
     }
   }
 
-  textoInput.addEventListener("input", actualizarContador);
+  textoInput.addEventListener("input", () => {
+    actualizarContador();
+    programarRevisionOrtografia();
+  });
   textoInput.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -240,7 +629,36 @@
   btnHablar.addEventListener("click", () => enviarTexto());
   btnDetener.addEventListener("click", async () => {
     await api("/api/detener", { method: "POST" });
-    mostrarFeedback("Reproducción detenida.");
+    actualizarColaBadge(0);
+    mostrarFeedback("Reproducción y cola detenidas.");
+  });
+
+  btnEditarFrases.addEventListener("click", () => {
+    editandoFrases = !editandoFrases;
+    btnEditarFrases.textContent = editandoFrases ? "Listo" : "Editar";
+    editorFrases.classList.toggle("hidden", !editandoFrases);
+    renderFrases();
+  });
+
+  btnAgregarFrase.addEventListener("click", async () => {
+    const nueva = inputNuevaFrase.value.trim();
+    if (!nueva) return;
+    await guardarFrases([...frasesRapidas, nueva]);
+    inputNuevaFrase.value = "";
+  });
+
+  inputNuevaFrase.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      btnAgregarFrase.click();
+    }
+  });
+
+  chkSiempreVisible.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ siempre_visible: chkSiempreVisible.checked }),
+    });
   });
 
   selectVoz.addEventListener("change", async () => {
@@ -281,30 +699,140 @@
     await cargarEstado(false);
   });
 
+  selectRvc.addEventListener("change", async () => {
+    const val = selectRvc.value;
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify(
+        val === "" ? { desactivar_rvc: true } : { modelo_rvc: val }
+      ),
+    });
+    await cargarEstado(false);
+  });
+
+  btnAbrirVoces.addEventListener("click", async () => {
+    try {
+      await api("/api/voces/abrir-carpeta", { method: "POST" });
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  });
+
+  btnRecargarVoces.addEventListener("click", async () => {
+    await cargarEstado(false);
+    mostrarFeedback("Lista de voces actualizada.");
+  });
+
+  window.addEventListener("focus", () => {
+    cargarEstado(false).catch(() => {});
+  });
+
+  btnInstalarRvc.addEventListener("click", () => descargarInstaladorRvc());
+
+  rangePitch.addEventListener("input", () => {
+    const p = Number(rangePitch.value);
+    valPitch.textContent = `${p > 0 ? "+" : ""}${p} st`;
+  });
+  rangePitch.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ pitch_rvc: Number(rangePitch.value) }),
+    });
+  });
+
+  chkRvcManual.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ rvc_manual: chkRvcManual.checked }),
+    });
+    await cargarEstado(false);
+  });
+
+  selectRvcModo.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ rvc_modo: selectRvcModo.value }),
+    });
+  });
+
+  rangeRvcIndex.addEventListener("input", () => {
+    valRvcIndex.textContent = `${rangeRvcIndex.value}%`;
+  });
+  rangeRvcIndex.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ rvc_index_rate: Number(rangeRvcIndex.value) / 100 }),
+    });
+  });
+
+  rangeRvcProtect.addEventListener("input", () => {
+    valRvcProtect.textContent = (Number(rangeRvcProtect.value) / 100).toFixed(2);
+  });
+  rangeRvcProtect.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ rvc_protect: Number(rangeRvcProtect.value) / 100 }),
+    });
+  });
+
   btnLimpiarHistorial.addEventListener("click", async () => {
     await api("/api/historial", { method: "DELETE" });
     renderHistorial([]);
   });
 
-  btnRevisar.addEventListener("click", () => cargarEstado(true));
-  btnEstadoPill.addEventListener("click", () => {
-    panelEstado.scrollIntoView({ behavior: "smooth" });
+  function mostrarDiagFeedback(mensaje, esError = false) {
+    diagFeedback.textContent = mensaje;
+    diagFeedback.classList.toggle("error", esError);
+    diagFeedback.classList.toggle("hidden", !mensaje);
+  }
+
+  btnRevisar.addEventListener("click", async () => {
+    btnRevisar.disabled = true;
+    btnRevisar.textContent = "Revisando...";
+    mostrarDiagFeedback("Comprobando VB-Cable, audífonos, TTS y RVC...");
+    try {
+      await cargarEstado(true);
+      const hora = new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+      const hayCriticos = estadoPillDot.classList.contains("dot-rojo");
+      mostrarDiagFeedback(
+        hayCriticos
+          ? `Última revisión (${hora}): hay puntos críticos por revisar.`
+          : `Última revisión (${hora}): diagnóstico actualizado.`,
+        hayCriticos
+      );
+    } catch (err) {
+      mostrarDiagFeedback(err.message, true);
+    } finally {
+      btnRevisar.disabled = false;
+      btnRevisar.textContent = "Revisar de nuevo";
+    }
   });
+  tabEscribir.addEventListener("click", () => cambiarVista("escribir"));
+  tabEstado.addEventListener("click", () => cambiarVista("estado"));
+  btnIrDiagnostico.addEventListener("click", () => cambiarVista("estado"));
+  btnDescargarVbCableAlerta.addEventListener("click", () => abrirWebVbCable());
 
   btnProbar.addEventListener("click", async () => {
     try {
       mostrarFeedback("Enviando audio de prueba...");
+      mostrarDiagFeedback("Enviando audio de prueba por VB-Cable...");
       const data = await api("/api/probar", { method: "POST" });
       const pct = Math.round((data.nivel || 0) * 100);
       meterFill.style.width = `${pct}%`;
       meterValor.textContent = `${pct}%`;
       mostrarFeedback("Prueba enviada por VB-Cable.");
+      mostrarDiagFeedback("Prueba de sonido enviada por VB-Cable.");
       setTimeout(() => {
         meterFill.style.width = "0%";
         meterValor.textContent = "0%";
       }, 2200);
     } catch (err) {
       mostrarFeedback(err.message, true);
+      mostrarDiagFeedback(err.message, true);
     }
   });
 

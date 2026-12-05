@@ -9,6 +9,7 @@ secrets/
 # Entornos virtuales y Python
 venv/
 .venv/
+.venv-rvc/
 __pycache__/
 *.py[cod]
 *$py.class
@@ -33,6 +34,7 @@ voces/*
 dist/
 build/
 *.spec
+!VozChat.spec
 
 # Sistema operativo y editores
 .DS_Store

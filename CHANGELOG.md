@@ -5,6 +5,54 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
+### Added
+- **v0.5 — Instalación fácil (ejecutable portable):**
+  - Módulo `vozchat/rutas.py` para resolver rutas portables (`voces/`, `cache/`, `.venv-rvc/`) junto a `VozChat.exe` o en desarrollo, creando `voces/` automáticamente al iniciar.
+  - Empaquetado con PyInstaller (`VozChat.spec`, `scripts/compilar_exe.ps1`) generando `dist/VozChat.exe` (~48 MB, sin consola) y `log_config=None` en `uvicorn` para modo ventana.
+  - Scripts `iniciar.bat` e `instalar_rvc.bat` (instalación opcional de RVC contenida en `.venv-rvc` dentro de la misma carpeta, con descarga/instalación desde la UI, barra de progreso y desinstalación).
+  - Ruta explícita de `.venv-rvc`, botón de descarga directa de VB-Cable y feedback visual de estado al pulsar **Revisar de nuevo** / **Probar sonido** en `vozchat/diagnostico.py` y el Panel de estado.
+  - Corrector ortográfico nativo de Windows (`vozchat/ortografia.py`, `POST /api/ortografia`) con barra de sugerencias clicables y botón **Corregir todo**.
+  - Guía de instalación paso a paso en `docs/INSTALACION.md`.
+
+### Changed
+- **Mejoras de voz RVC e interfaz:**
+  - Worker persistente en GPU (`vozchat/tts/_rvc_worker.py`, `CREATE_NO_WINDOW`), soporte `RMVPE (GPU)` / `Harvest (Clásico)` / `PM (Rápido)`, `rms_mix_rate=0.25`, mejor emparejamiento `.pth` ↔ `.index` y autodetección de parámetros por modelo (con toggle **Editar manual**).
+  - Voz base por defecto `es-MX-JorgeNeural`, desactivada automáticamente cuando hay un modelo RVC activo.
+  - Historial clicable que además carga la frase en la caja de texto para editarla, corrección de ancho en CSS Grid (`960x720`) y simplificación de botones de voces a **Abrir** y **↻**.
+  - 53 pruebas automatizadas (`pytest`) en verde y `pip-audit` sin vulnerabilidades.
+
+## [0.4.1] - 2026-12-04
+
+### Changed
+- **Mejora visual de interfaz (`vozchat/web/`, `vozchat/__main__.py`):**
+  - Rediseño moderno y compacto (`900x610` en `pywebview`, sin scroll innecesario) con paleta cálida (`#13151c` / `#1b1e28` / índigo `#6366f1` y teal `#14b8a6`).
+  - Navegación por pestañas (`Escribir` / `Estado`) en la barra superior para separar el Panel de estado de la vista de escritura.
+  - Ícono SVG de micrófono en marca y favicon, controles organizados y verificación visual con subagente `browser` sin errores.
+
+## [0.4.0] - 2026-12-04
+
+### Added
+- **v0.4 — Voces personalizadas (evaluación e integración opcional RVC):**
+  - Evaluación técnica y política de uso responsable en `docs/EVALUACION_RVC.md` y guía en `voces/README.md`.
+  - Módulo opcional `vozchat/tts/rvc.py`: detección de modelos `.pth` + `.index` en `voces/`, detección de backend `rvc-python` / GPU CUDA y conversión de timbre con caché y ajuste de tono (`-12` a `+12` semitonos).
+  - Fila `Voces personalizadas (RVC)` en el Panel de estado (`vozchat/diagnostico.py`) y selector + slider de tono en la UI (`vozchat/web/`).
+  - 40 pruebas automatizadas (`pytest`) en verde.
+
+## [0.3.0] - 2026-12-04
+
+### Added
+- **v0.3 — Comodidad:**
+  - Frases rápidas editables con persistencia local (`vozchat/frases.py`, `GET/PUT /api/frases`).
+  - Cola secuencial FIFO de mensajes (`vozchat/cola.py`) para evitar solapamientos al escribir rápido, con limpieza inmediata al pulsar Detener.
+  - Caché de audio en memoria y disco (`vozchat/cache.py`) por SHA-256 para frases repetidas o rápidas.
+  - Respaldo TTS offline con `piper-tts` (`vozchat/tts/piper.py`) cuando Edge TTS no responde y hay modelos `.onnx` en `voces/`, reflejado en amarillo en el Panel de estado.
+  - Modo **Siempre visible** (`on_top`) y atajo global `Ctrl+Shift+Espacio` en Windows (`vozchat/atajos.py`) mediante `RegisterHotKey`.
+  - 35 pruebas automatizadas (`pytest`) en verde.
+
+## [0.2.0] - 2026-12-04
+
 ### Added
 - **v0.2 — MVP + Panel de estado:**
   - Servidor local FastAPI en `127.0.0.1` con autenticación por token aleatorio de sesión (`X-VozChat-Token`), sin CORS abierto (`vozchat/servidor.py`).

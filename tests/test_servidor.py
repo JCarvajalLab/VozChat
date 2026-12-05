@@ -8,13 +8,14 @@ from vozchat.audio.dispositivos import DispositivoAudio
 from vozchat.tts.edge import AudioGenerado
 
 
-def _crear_cliente(monkeypatch):
+def _crear_cliente(monkeypatch, tmp_path=None):
     dispositivos = [
         DispositivoAudio(1, "Audífonos", 2, 48000.0, es_vb_cable=False),
         DispositivoAudio(2, "CABLE Input", 2, 44100.0, es_vb_cable=True),
     ]
     monkeypatch.setattr(servidor, "listar_dispositivos_salida", lambda *a, **kw: dispositivos)
     monkeypatch.setattr(servidor, "buscar_vb_cable", lambda *a, **kw: dispositivos[1])
+    monkeypatch.setattr(servidor, "piper_disponible", lambda *a, **kw: False)
 
     async def fake_tts_ok():
         return True
@@ -33,10 +34,17 @@ def _crear_cliente(monkeypatch):
         "decodificar_mp3",
         lambda b: AudioGenerado(np.ones(100, dtype=np.float32) * 0.25, 24000),
     )
-    monkeypatch.setattr(servidor, "reproducir_pcm", lambda *a, **kw: None)
-    monkeypatch.setattr(servidor, "detener_reproduccion", lambda: None)
 
-    estado = servidor.EstadoServidor()
+    import vozchat.cola as cola_mod
+    monkeypatch.setattr(cola_mod, "reproducir_pcm", lambda *a, **kw: None)
+    monkeypatch.setattr(cola_mod, "detener_reproduccion", lambda: None)
+
+    kwargs = {}
+    if tmp_path is not None:
+        kwargs["cache_dir"] = tmp_path / "cache"
+        kwargs["frases_path"] = tmp_path / "frases.json"
+        kwargs["voces_dir"] = tmp_path / "voces"
+    estado = servidor.EstadoServidor(**kwargs)
     app = servidor.crear_app(estado)
     return TestClient(app), estado
 

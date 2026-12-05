@@ -30,6 +30,8 @@ def ejecutar_diagnostico(
     dispositivo_monitor_id: int | None,
     edge_tts_ok: bool,
     dispositivos: list[DispositivoAudio] | None = None,
+    piper_ok: bool = False,
+    rvc_info: dict[str, object] | None = None,
 ) -> dict[str, object]:
     """Evalúa el estado de VB-Cable, salida, motor de voz y monitoreo."""
     lista = listar_dispositivos_salida() if dispositivos is None else dispositivos
@@ -100,12 +102,22 @@ def ejecutar_diagnostico(
         )
 
     if edge_tts_ok:
+        extra = " (respaldo offline Piper listo)" if piper_ok else ""
         items.append(
             ItemDiagnostico(
                 id="motor_tts",
                 titulo="Motor de voz",
                 estado="verde",
-                mensaje="Edge TTS responde correctamente.",
+                mensaje=f"Edge TTS responde correctamente{extra}.",
+            )
+        )
+    elif piper_ok:
+        items.append(
+            ItemDiagnostico(
+                id="motor_tts",
+                titulo="Motor de voz",
+                estado="amarillo",
+                mensaje="Sin internet: usando voz offline (Piper).",
             )
         )
     else:
@@ -114,7 +126,7 @@ def ejecutar_diagnostico(
                 id="motor_tts",
                 titulo="Motor de voz",
                 estado="rojo",
-                mensaje="Edge TTS no responde (revisa tu conexión a internet).",
+                mensaje="Edge TTS no responde y no hay modelo Piper (.onnx) en voces/.",
             )
         )
 
@@ -146,6 +158,48 @@ def ejecutar_diagnostico(
             mensaje="En Discord, elige 'CABLE Output' como micrófono.",
         )
     )
+
+    info_rvc = rvc_info or {}
+    rvc_backend = bool(info_rvc.get("backend_disponible", False))
+    rvc_gpu = bool(info_rvc.get("gpu_disponible", False))
+    rvc_ruta = str(info_rvc.get("ruta_instalacion", ".venv-rvc"))
+    rvc_modelos = list(info_rvc.get("modelos", [])) if isinstance(info_rvc.get("modelos"), list) else []
+
+    if rvc_backend and rvc_modelos:
+        hw = "GPU CUDA" if rvc_gpu else "CPU"
+        items.append(
+            ItemDiagnostico(
+                id="rvc",
+                titulo="Voces personalizadas (RVC)",
+                estado="verde",
+                mensaje=f"{len(rvc_modelos)} modelo(s) listos ({hw}). Carpeta RVC: {rvc_ruta}",
+                accion="desinstalar_rvc",
+            )
+        )
+    elif rvc_backend:
+        items.append(
+            ItemDiagnostico(
+                id="rvc",
+                titulo="Voces personalizadas (RVC)",
+                estado="amarillo",
+                mensaje=f"RVC instalado en {rvc_ruta}; agrega un .pth en voces/.",
+                accion="desinstalar_rvc",
+            )
+        )
+    else:
+        items.append(
+            ItemDiagnostico(
+                id="rvc",
+                titulo="Voces personalizadas (RVC)",
+                estado="amarillo",
+                mensaje=(
+                    "RVC no instalado (opcional). Descarga y ejecuta instalar_rvc.bat "
+                    f"junto a VozChat; se guardará en: {rvc_ruta}"
+                ),
+                accion="descargar_rvc_bat",
+                url="/api/rvc/descargar-instalador",
+            )
+        )
 
     tiene_criticos = any(item.estado == "rojo" for item in items)
     return {
