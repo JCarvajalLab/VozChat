@@ -7,12 +7,12 @@
 
 ## 1. Estado actual
 
-- **Versión actual:** Iteración v0.5 (Instalación fácil — `VozChat.exe` portable) implementada — pendiente de revisión del PR hacia `develop` y liberación final a `main`.
+- **Versión actual:** `v0.5.0` lista para liberación a producción (`develop` → `main` + tag `v0.5.0`).
 - **Repositorio:** `JCarvajalLab/VozChat` (público, licencia MIT).
 - **Ramas activas:**
   - `main` (protegida).
-  - `develop` (protegida, contiene Iteración 0 a v0.4 + mejora visual).
-  - `feature/v0.5-instalacion-facil` (lista para PR hacia `develop`).
+  - `develop` (protegida, contiene Iteración 0 a `v0.5`).
+  - `docs/v0.5.0-arquitectura-y-release` (diagrama de arquitectura `stack-diagram` en `README.md` + cierre `0.5.0` en `CHANGELOG.md`).
 - **Qué funciona hoy:**
   - **Ejecutable portable `dist/VozChat.exe`** (~48 MB, compilado con PyInstaller en modo ventana sin consola), verificado en vivo.
   - **Rutas portables (`vozchat/rutas.py`):** `voces/` (creada automáticamente al iniciar), `cache/` y `.venv-rvc/` viven junto a `VozChat.exe`.

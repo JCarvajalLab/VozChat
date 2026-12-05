@@ -5,6 +5,8 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
 ### Added
 - **v0.5 — Instalación fácil (ejecutable portable):**
   - Módulo `vozchat/rutas.py` para resolver rutas portables (`voces/`, `cache/`, `.venv-rvc/`) junto a `VozChat.exe` o en desarrollo, creando `voces/` automáticamente al iniciar.
