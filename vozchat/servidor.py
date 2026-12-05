@@ -121,6 +121,7 @@ class EstadoServidor:
 
     def __post_init__(self) -> None:
         self.voz = self.config.default_voice
+        self.voces_dir.mkdir(parents=True, exist_ok=True)
         self.limitador = LimitadorTasa(max_por_segundo=self.config.rate_limit_per_sec)
         self.cache = CacheAudio(
             habilitada=_cache_habilitada_env(),

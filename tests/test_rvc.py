@@ -351,3 +351,14 @@ def test_buscar_modelos_empareja_index_con_sufijos_de_entrenamiento(tmp_path):
     assert len(modelos) == 1
     assert modelos[0].nombre == "MuebleOAlgo_e250_s8500"
     assert modelos[0].ruta_index == idx
+
+
+def test_estado_servidor_crea_carpeta_voces_al_iniciar(tmp_path):
+    voces_nuevas = tmp_path / "voces_primera_vez"
+    assert not voces_nuevas.exists()
+    servidor.EstadoServidor(
+        cache_dir=tmp_path / "cache",
+        frases_path=tmp_path / "cache" / "frases.json",
+        voces_dir=voces_nuevas,
+    )
+    assert voces_nuevas.is_dir()

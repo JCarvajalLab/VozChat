@@ -16,12 +16,9 @@
   const valVolumen = document.getElementById("val-volumen");
   const selectMonitor = document.getElementById("select-monitor");
   const selectRvc = document.getElementById("select-rvc");
-  const btnImportarCarpeta = document.getElementById("btn-importar-carpeta");
-  const btnAgregarVoz = document.getElementById("btn-agregar-voz");
   const btnAbrirVoces = document.getElementById("btn-abrir-voces");
   const btnRecargarVoces = document.getElementById("btn-recargar-voces");
   const btnInstalarRvc = document.getElementById("btn-instalar-rvc");
-  const inputSubirVoz = document.getElementById("input-subir-voz");
   const rangePitch = document.getElementById("range-pitch");
   const valPitch = document.getElementById("val-pitch");
   const selectRvcModo = document.getElementById("select-rvc-modo");
@@ -711,66 +708,6 @@
       ),
     });
     await cargarEstado(false);
-  });
-
-  btnImportarCarpeta.addEventListener("click", async () => {
-    try {
-      mostrarFeedback("Selecciona la carpeta de la voz...");
-      const res = await api("/api/voces/importar-carpeta", { method: "POST" });
-      if (res.cancelado) {
-        mostrarFeedback("Importación cancelada.");
-        return;
-      }
-      await cargarEstado(false);
-      mostrarFeedback(`Carpeta '${res.carpeta}' importada (${(res.archivos || []).length} archivo(s)).`);
-    } catch (err) {
-      mostrarFeedback(err.message, true);
-    }
-  });
-
-  btnAgregarVoz.addEventListener("click", async () => {
-    try {
-      const res = await api("/api/voces/importar-archivos", { method: "POST" });
-      if (res.usar_subida_web) {
-        inputSubirVoz.click();
-        return;
-      }
-      if (res.cancelado) {
-        mostrarFeedback("Importación cancelada.");
-        return;
-      }
-      await cargarEstado(false);
-      mostrarFeedback(`Se importaron ${(res.archivos || []).length} archivo(s) a voces/.`);
-    } catch (err) {
-      mostrarFeedback(err.message, true);
-    }
-  });
-
-  inputSubirVoz.addEventListener("change", async () => {
-    const archivos = Array.from(inputSubirVoz.files || []);
-    if (archivos.length === 0) return;
-    try {
-      mostrarFeedback(`Importando ${archivos.length} archivo(s) a voces/...`);
-      for (const archivo of archivos) {
-        const resp = await fetch("/api/voces/importar", {
-          method: "POST",
-          headers: {
-            "X-VozChat-Token": token,
-            "X-Archivo-Nombre": archivo.name,
-          },
-          body: archivo,
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok) {
-          throw new Error(data.detail || `Error al importar ${archivo.name}`);
-        }
-      }
-      inputSubirVoz.value = "";
-      await cargarEstado(false);
-      mostrarFeedback("Voz agregada a voces/ correctamente.");
-    } catch (err) {
-      mostrarFeedback(err.message, true);
-    }
   });
 
   btnAbrirVoces.addEventListener("click", async () => {
