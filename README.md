@@ -6,9 +6,18 @@
 **Escribe texto en una ventana local y reprodúcelo por el micrófono virtual VB-Cable.**  
 Ideal para comunicarte en Discord, juegos o videollamadas cuando no puedes hablar por micrófono. 100% gratuito, local y open source.
 
-> **Estado actual:** v0.5 (Instalación fácil — ejecutable portable `VozChat.exe` + guía en [`docs/INSTALACION.md`](docs/INSTALACION.md)). Consulta [`docs/HISTORIAL.md`](docs/HISTORIAL.md) y [`docs/PLAN.md`](docs/PLAN.md) para ver el progreso y la hoja de ruta.
+> **Versión actual:** `v0.5.0` — Ejecutable portable `VozChat.exe` + guía en [`docs/INSTALACION.md`](docs/INSTALACION.md). Consulta [`docs/HISTORIAL.md`](docs/HISTORIAL.md), [`CHANGELOG.md`](CHANGELOG.md) y [`docs/PLAN.md`](docs/PLAN.md).
 
 ---
+
+## Arquitectura
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/arquitectura-dark.png">
+  <img alt="Arquitectura local de VozChat" src="docs/img/arquitectura.png">
+</picture>
+
+*Diagrama generado con [stack-diagram](https://github.com/caru-ini/stack-diagram) (íconos: svgl / devicon / Lucide).*
 
 ## Cómo funciona
 
@@ -44,8 +53,8 @@ flowchart LR
 - **v0.2 — MVP + Panel de estado:** Ventana propia (`pywebview`), selector de voz, velocidad, volumen, historial, "escucharme" y diagnóstico verde/amarillo/rojo de VB-Cable.
 - **v0.3 — Comodidad:** Frases rápidas, cola de mensajes, caché, atajo global, siempre visible, Piper offline y tema oscuro.
 - **v0.4 — Voces personalizadas:** Evaluación de RVC local (`voces/`).
-- **v0.5 — Instalación fácil:** Empaquetado `.exe` y guía con capturas.
-- **v1.x — Mejoras:** Mezclar voz real + texto a la vez, bot de Discord, más idiomas, modo celular en red local.
+- **v0.5 — Instalación fácil:** Empaquetado portable `VozChat.exe`, instalador opcional de RVC, corrector ortográfico nativo y guía en [`docs/INSTALACION.md`](docs/INSTALACION.md). ✅
+- **v1.x — Mejoras:** Mezclar voz real + texto a la vez, motor Zero-Shot TTS local (`Fish Speech` / `XTTS-v2`), bot de Discord, más idiomas, modo celular en red local.
 
 ---
 
