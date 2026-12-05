@@ -165,7 +165,13 @@
       metaSpan.textContent = `${item.hora} · ${item.voz}`;
       btn.appendChild(textoSpan);
       btn.appendChild(metaSpan);
-      btn.addEventListener("click", () => enviarTexto(item.texto));
+      btn.addEventListener("click", () => {
+        textoInput.value = item.texto;
+        actualizarContador();
+        textoInput.focus();
+        textoInput.setSelectionRange(textoInput.value.length, textoInput.value.length);
+        enviarTexto(item.texto);
+      });
       li.appendChild(btn);
       listaHistorial.appendChild(li);
     }
