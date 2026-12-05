@@ -9,7 +9,16 @@
 **Escribe texto en una ventana local y reprodúcelo por el micrófono virtual VB-Cable.**  
 Ideal para comunicarte en Discord, juegos o videollamadas cuando no puedes o prefieres no hablar por micrófono. 100% gratuito, local y open source.
 
-> **Versión actual:** `v0.5.0` — Ejecutable portable `VozChat.exe` disponible en [GitHub Releases](https://github.com/JCarvajalLab/VozChat/releases) y guía paso a paso en [`docs/INSTALACION.md`](docs/INSTALACION.md). Consulta [`docs/HISTORIAL.md`](docs/HISTORIAL.md), [`CHANGELOG.md`](CHANGELOG.md) y [`docs/PLAN.md`](docs/PLAN.md) para ver el progreso y la hoja de ruta.
+> **Versión actual:** [`v0.5.0`](https://github.com/JCarvajalLab/VozChat/releases/tag/v0.5.0) — Consulta la guía paso a paso en [`docs/INSTALACION.md`](docs/INSTALACION.md), o revisa [`docs/HISTORIAL.md`](docs/HISTORIAL.md), [`CHANGELOG.md`](CHANGELOG.md) y [`docs/PLAN.md`](docs/PLAN.md).
+
+## Descarga
+
+- **Descarga directa (Windows 64 bits):** [`VozChat.exe` (`v0.5.0`, ~46 MB)](https://github.com/JCarvajalLab/VozChat/releases/download/v0.5.0/VozChat.exe)
+- **Notas de la versión y archivos:** [GitHub Releases — `v0.5.0`](https://github.com/JCarvajalLab/VozChat/releases/tag/v0.5.0)
+
+1. Guarda `VozChat.exe` en una carpeta propia (ej. `C:\VozChat\`).
+2. Instala **[VB-Cable](https://vb-audio.com/Cable/)** (requiere administrador y reinicio).
+3. Abre `VozChat.exe` y selecciona **`CABLE Output`** como micrófono en Discord o tu juego.
 
 ---
 
