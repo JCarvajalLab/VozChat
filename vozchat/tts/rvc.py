@@ -78,10 +78,12 @@ def gpu_cuda_disponible() -> bool:
             check=False,
             creationflags=_SUBPROCESS_FLAGS,
         )
-        _CUDA_WORKER_CACHE = res.returncode == 0 and res.stdout.strip() == "1"
+        disponible = res.returncode == 0 and res.stdout.strip() == "1"
+        if disponible:
+            _CUDA_WORKER_CACHE = True
+        return disponible
     except Exception:  # noqa: BLE001
-        _CUDA_WORKER_CACHE = False
-    return _CUDA_WORKER_CACHE
+        return False
 
 
 def _buscar_index_para_pth(pth: Path, base: Path) -> Path | None:
