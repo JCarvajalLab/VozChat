@@ -7,57 +7,60 @@
 
 ## 1. Estado actual
 
-- **Versión actual:** Iteración v0.4 (Voces personalizadas RVC) implementada — pendiente de revisión del PR hacia `develop`.
+- **Versión actual:** Iteración v0.5 (Instalación fácil — `VozChat.exe` portable) implementada — pendiente de revisión del PR hacia `develop` y liberación final a `main`.
 - **Repositorio:** `JCarvajalLab/VozChat` (público, licencia MIT).
 - **Ramas activas:**
   - `main` (protegida).
-  - `develop` (protegida, contiene Iteración 0 + v0.1 + v0.2 + v0.3).
-  - `feature/v0.4-voces-rvc` (lista para PR hacia `develop`).
+  - `develop` (protegida, contiene Iteración 0 a v0.4 + mejora visual).
+  - `feature/v0.5-instalacion-facil` (lista para PR hacia `develop`).
 - **Qué funciona hoy:**
-  - Ventana propia (`pywebview`) conectada a FastAPI local (`127.0.0.1`) con token aleatorio por sesión.
-  - **v0.4 RVC opcional:** `vozchat/tts/rvc.py` detecta modelos `.pth`/`.index` en `voces/` (vacía en el repo) y aplica conversión de timbre sobre Edge TTS/Piper con ajuste de tono (`-12` a `+12` st) y caché local si `rvc-python` está instalado. Evaluación documentada en `docs/EVALUACION_RVC.md`.
-  - **v0.3 Comodidad:** frases rápidas editables, cola FIFO, caché SHA-256, Siempre visible (`on_top`), atajo global `Ctrl+Shift+Espacio` y respaldo offline con Piper.
-  - **v0.2 MVP + Panel de estado:** Enter para hablar, Detener, selector de voz, velocidad, volumen, Escucharme, historial sin duplicados y diagnóstico verde/amarillo/rojo.
-  - 40 pruebas automatizadas (`pytest`) en verde.
+  - **Ejecutable portable `dist/VozChat.exe`** (~48 MB, compilado con PyInstaller en modo ventana sin consola), verificado en vivo.
+  - **Rutas portables (`vozchat/rutas.py`):** `voces/` (creada automáticamente al iniciar), `cache/` y `.venv-rvc/` viven junto a `VozChat.exe`.
+  - **Instalación y RVC opcional:** botones para descargar/instalar `.venv-rvc` con barra de progreso y desinstalar desde el Panel de estado, botón de descarga de VB-Cable, worker GPU persistente (`RMVPE` / `Harvest` / `PM`, `rms_mix_rate=0.25`), emparejamiento mejorado `.pth` ↔ `.index` y autodetección de parámetros (con toggle **Editar manual**).
+  - **Escritura y diagnóstico:** barra de sugerencias ortográficas offline con el diccionario nativo de Windows (`vozchat/ortografia.py`, clic individual o **Corregir todo**), historial que recarga la frase en la caja, botones simplificados (**Abrir** y **↻**) y feedback visual en **Revisar de nuevo**.
+  - **Scripts y guía:** `iniciar.bat`, `instalar_rvc.bat`, `scripts/compilar_exe.ps1`, `VozChat.spec` y `docs/INSTALACION.md`.
+  - **Suite completa:** 53/53 pruebas automatizadas (`pytest`) en verde y `pip-audit` sin vulnerabilidades.
 
 ---
 
 ## 2. Arquitectura y decisiones clave vigentes
 
-- **RVC opcional y desacoplado:** No se incluye PyTorch (~2.5 GB) en `requirements.txt` ni modelos en `voces/` (`.pth`/`.index` bloqueados en `.gitignore`). Quien quiera voces personalizadas instala `rvc-python` (idealmente con GPU CUDA) y coloca sus `.pth` en `voces/`.
-- **Cola + Caché:** Los mensajes pasan por caché SHA-256 (incluyendo modelo/tono RVC si está activo) y se encolan en `ColaMensajes`.
-- **Seguridad:** FastAPI solo en `127.0.0.1`, token por sesión, `textContent` en UI, `gitleaks` y `pip-audit` en CI.
+- **Objetivo:** Escribir texto en una ventana local (`960x720` fijo sin scroll externo) y que se reproduzca por **VB-Cable** (`CABLE Input` → `CABLE Output`).
+- **Portabilidad y RVC opcional:** El `.exe` base pesa ~48 MB (Edge TTS + Piper). RVC no se incluye dentro del `.exe` (~4.5 GB); si el usuario quiere voces personalizadas, usa el instalador integrado / `instalar_rvc.bat` que instala `.venv-rvc/` dentro de la misma carpeta de VozChat.
+- **Ortografía nativa:** `vozchat/ortografia.py` consulta `ISpellCheckerFactory` de Windows vía `ctypes` (0 dependencias externas) para mostrar sugerencias clicables en español.
+- **Cola + Caché + Seguridad:** Caché SHA-256 en `cache/`, cola FIFO, FastAPI solo en `127.0.0.1` con token por sesión, `gitleaks` y `pip-audit` en CI.
 
 ---
 
 ## 3. Próximo a realizar
 
-- **Revisión humana (Deo):** Revisar y mergear el PR de `feature/v0.4-voces-rvc` → `develop`.
-- **Iteración v0.5 (Instalación fácil):**
-  - Empaquetado `.exe` portable con **PyInstaller** (`iniciar.bat` / spec).
-  - Guía de instalación paso a paso con capturas en `docs/INSTALACION.md` (`docs/img/`).
+- **Revisión humana (Deo):**
+  - Probar `dist\VozChat.exe` directamente con doble clic.
+  - Revisar y mergear el PR de `feature/v0.5-instalacion-facil` → `develop` y luego abrir/aprobar el PR de release `develop` → `main` (`v0.5.0` / `v1.0.0`).
+- **Hoja de ruta `v1.x` / futuras mejoras:**
+  1. Mezclar micrófono real + voz TTS hacia VB-Cable (con botón para silenciar micrófono real).
+  2. Evaluar motor Zero-Shot TTS local (`Fish Speech` / `XTTS-v2`) para clonar entonación/pausas con un clip de referencia de 5–15 s.
+  3. Bot de Discord, más idiomas, modo celular en red local, experimento modo directo (APO).
 
 ---
 
 ## 4. Registro cronológico de cambios
 
+### [2026-12-05] Cierre de v0.5 — Calidad RVC, ortografía nativa y UX
+- **Qué se hizo:**
+  - Se optimizó RVC con `RMVPE` / `Harvest` / `PM`, `rms_mix_rate=0.25`, emparejamiento `.pth` ↔ `.index` con sufijos de entrenamiento y autodetección de parámetros por voz (con check **Editar manual**).
+  - Se añadió barra de sugerencias ortográficas offline con `ISpellChecker` de Windows (`vozchat/ortografia.py`), recarga del texto al pulsar Historial, feedback visual en **Revisar de nuevo**, creación automática de `voces/` al iniciar y simplificación a **Abrir** / **↻**.
+  - Validación final: 53/53 `pytest`, `pip-audit` limpio y `dist/VozChat.exe` compilado (~48 MB).
+
+### [2026-12-04] Iteración v0.5 — Instalación fácil
+- **Qué se hizo:**
+  - Se creó `vozchat/rutas.py` y se adaptaron `servidor.py`, `piper.py`, `rvc.py`, `diagnostico.py` y `__main__.py` (`log_config=None` para PyInstaller sin consola).
+  - Se crearon `VozChat.spec`, `scripts/compilar_exe.ps1`, `iniciar.bat`, `instalar_rvc.bat` y `docs/INSTALACION.md`.
+  - Se compiló y verificó `dist/VozChat.exe` (~46 MB, HTTP 200).
+- **Retrospectiva:** Pasar `log_config=None` a `uvicorn` fue clave para evitar bloqueos cuando PyInstaller corre con `console=False` (`sys.stdout` es `None`).
+
 ### [2026-12-04] Mejora visual de interfaz (pre-v0.5)
-- **Qué se hizo:**
-  - Rediseño completo de `vozchat/web/` (`index.html`, `styles.css`, `app.js`) con paleta cálida, íconos SVG, pestañas `Escribir` / `Estado` y ventana compacta (`900x610` en `vozchat/__main__.py`) para que quepa sin scroll junto al juego.
-  - Verificado visualmente con `browser` a `900x610` (0 errores de consola/red) y `40/40` tests pasando (`pytest`).
+- **Qué se hizo:** Rediseño moderno/compacto (`940x660` fijo sin scroll), pestañas `Escribir` / `Estado`, y restauración del worker RVC persistente e importación de voces. Mergeado en `develop` (`ebbc888`).
 
-### [2026-12-04] Iteración v0.4 — Voces personalizadas (RVC)
-- **Qué se hizo:**
-  - Se documentó la evaluación técnica y política de uso responsable en `docs/EVALUACION_RVC.md` y se actualizó `voces/README.md`.
-  - Se creó `vozchat/tts/rvc.py` (escaneo seguro de `.pth`/`.index`, detección de GPU CUDA / `rvc_python`, conversión de timbre y pitch).
-  - Se integró la fila RVC en `vozchat/diagnostico.py`, el flujo + caché en `vozchat/servidor.py` y el selector + slider de tono en `vozchat/web/`.
-  - Se añadieron pruebas en `tests/test_rvc.py` (40 tests en total).
-
-### [2026-12-04] Iteración v0.3 — Comodidad
-- **Qué se hizo:** Frases rápidas editables, cola FIFO, caché SHA-256, Piper offline, Siempre visible y atajo global `Ctrl+Shift+Espacio`. Mergeado en `develop` (`9900c3c`).
-
-### [2026-12-04] Iteración v0.2 — MVP + Panel de estado
-- **Qué se hizo:** FastAPI `127.0.0.1` + token, ventana `pywebview`, velocidad, volumen, Escucharme, historial sin duplicados y Panel de estado. Mergeado en `develop` (`ee4d98d`).
-
-### [2026-12-04] Iteración v0.1 — Prueba de concepto (CLI) y Iteración 0 — Cimientos
-- **Qué se hizo:** Repo `JCarvajalLab/VozChat` (MIT), seguridad (`gitleaks`, `pip-audit`, Dependabot) y CLI `edge-tts` → `CABLE Input`.
+### [2026-12-04] Iteraciones 0 a v0.4
+- **Qué se hizo:** Cimientos Git/CI/seguridad, CLI `v0.1`, ventana `pywebview` + Panel de estado `v0.2`, comodidad `v0.3` (frases rápidas, cola, caché, atajo global, siempre visible, Piper) y voces personalizadas RVC `v0.4`.

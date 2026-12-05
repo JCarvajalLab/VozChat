@@ -6,7 +6,7 @@
 **Escribe texto en una ventana local y reprodúcelo por el micrófono virtual VB-Cable.**  
 Ideal para comunicarte en Discord, juegos o videollamadas cuando no puedes hablar por micrófono. 100% gratuito, local y open source.
 
-> **Estado actual:** Iteración 0 (Cimientos). Consulta [`docs/HISTORIAL.md`](docs/HISTORIAL.md) y [`docs/PLAN.md`](docs/PLAN.md) para ver el progreso y la hoja de ruta.
+> **Estado actual:** v0.5 (Instalación fácil — ejecutable portable `VozChat.exe` + guía en [`docs/INSTALACION.md`](docs/INSTALACION.md)). Consulta [`docs/HISTORIAL.md`](docs/HISTORIAL.md) y [`docs/PLAN.md`](docs/PLAN.md) para ver el progreso y la hoja de ruta.
 
 ---
 

@@ -47,7 +47,10 @@
         <strong>Atención:</strong>
         <span id="alerta-critica-texto">Revisa el Panel de estado antes de hablar.</span>
       </div>
-      <button id="btn-ir-diagnostico" class="btn btn-sm btn-secondary" type="button">Ver estado</button>
+      <div class="header-actions">
+        <button id="btn-descargar-vbcable-alerta" class="btn btn-sm btn-primary hidden" type="button">Descargar VB-Cable</button>
+        <button id="btn-ir-diagnostico" class="btn btn-sm btn-secondary" type="button">Ver estado</button>
+      </div>
     </div>
 
     <!-- Vista principal: Escribir -->
@@ -69,9 +72,13 @@
             id="texto-input"
             rows="3"
             maxlength="500"
+            lang="es"
+            spellcheck="false"
             placeholder="Escribe tu mensaje y presiona Enter para hablar... (Shift+Enter para nueva línea)"
             autofocus
           ></textarea>
+
+          <div id="barra-ortografia" class="spell-bar hidden" aria-live="polite"></div>
 
           <div class="composer-footer">
             <div class="footer-meta">
@@ -94,9 +101,9 @@
                 <select id="select-rvc">
                   <option value="">Desactivada (voz base)</option>
                 </select>
-                <button id="btn-agregar-voz" class="btn btn-secondary btn-xs" type="button" title="Importar archivo .pth, .index o .onnx">+ Agregar</button>
-                <button id="btn-abrir-voces" class="btn btn-ghost btn-xs" type="button" title="Abrir carpeta voces/ en el Explorador">Carpeta</button>
-                <input id="input-subir-voz" type="file" accept=".pth,.index,.onnx,.json" multiple class="hidden">
+                <button id="btn-abrir-voces" class="btn btn-ghost btn-xs" type="button" title="Abrir carpeta voces/ en el Explorador">Abrir</button>
+                <button id="btn-recargar-voces" class="btn btn-ghost btn-xs" type="button" title="Recargar lista de voces">↻</button>
+                <button id="btn-instalar-rvc" class="btn btn-secondary btn-xs hidden" type="button" title="Descargar instalar_rvc.bat para activar voces RVC">Instalar RVC (.bat)</button>
               </div>
             </div>
 
@@ -108,6 +115,36 @@
             <div class="control-group">
               <label for="select-voz">Voz base</label>
               <select id="select-voz"></select>
+            </div>
+
+            <div class="rvc-tuning-box control-wide" title="Se ajusta automáticamente al leer .pth e .index; activa Editar manual para ajustarlo">
+              <div class="rvc-tuning-header">
+                <span>Ajuste automático por voz</span>
+                <label class="rvc-manual-toggle" for="chk-rvc-manual">
+                  <input id="chk-rvc-manual" type="checkbox">
+                  <span>Editar manual</span>
+                </label>
+              </div>
+              <div class="rvc-tuning-grid">
+                <div class="control-group">
+                  <label for="select-rvc-modo">Motor RVC</label>
+                  <select id="select-rvc-modo" disabled>
+                    <option value="rmvpe">RMVPE (GPU)</option>
+                    <option value="harvest">Harvest (Clásico)</option>
+                    <option value="pm">PM (Rápido)</option>
+                  </select>
+                </div>
+
+                <div class="control-group">
+                  <label for="range-rvc-index">Acento (.index) <strong id="val-rvc-index">75%</strong></label>
+                  <input id="range-rvc-index" type="range" min="0" max="100" step="5" value="75" disabled>
+                </div>
+
+                <div class="control-group">
+                  <label for="range-rvc-protect">Dicción <strong id="val-rvc-protect">0.33</strong></label>
+                  <input id="range-rvc-protect" type="range" min="0" max="50" step="1" value="33" disabled>
+                </div>
+              </div>
             </div>
 
             <div class="control-group">
@@ -135,7 +172,7 @@
           <h2>Historial</h2>
           <button id="btn-limpiar-historial" class="btn btn-ghost btn-xs" type="button">Limpiar</button>
         </div>
-        <p class="hint">Clic en una frase para repetirla.</p>
+        <p class="hint">Clic para repetir y cargar en la caja.</p>
         <ul id="lista-historial" class="history-list">
           <li class="empty-state">Aún no has enviado mensajes.</li>
         </ul>
@@ -151,9 +188,16 @@
         </div>
         <div class="header-actions">
           <button id="btn-probar" class="btn btn-primary btn-sm" type="button">Probar sonido</button>
-          <button id="btn-revisar" class="btn btn-secondary btn-sm" type="button">Revisar de nuevo</button>
+          <button
+            id="btn-revisar"
+            class="btn btn-secondary btn-sm"
+            type="button"
+            title="Vuelve a comprobar VB-Cable, audífonos, conexión TTS y RVC"
+          >Revisar de nuevo</button>
         </div>
       </div>
+
+      <p id="diag-feedback" class="diag-feedback hidden" aria-live="polite"></p>
 
       <div class="meter-row">
         <span class="meter-label">Nivel de prueba</span>

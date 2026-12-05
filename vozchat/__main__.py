@@ -19,8 +19,10 @@ from vozchat.audio.dispositivos import (
 )
 from vozchat.audio.reproductor import ErrorReproduccion, reproducir_pcm
 from vozchat.config import Configuracion, LimitadorTasa, validar_texto
+from vozchat.rutas import directorio_datos
 from vozchat.servidor import EstadoServidor, crear_app
 from vozchat.tts.edge import ErrorTTS, listar_voces_espanol, sintetizar_pcm
+from vozchat.tts.rvc import detener_worker_rvc
 
 FRASE_PRUEBA = "Hola, esto es VozChat"
 
@@ -150,11 +152,23 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
 
     if solo_web:
         print(f"VozChat escuchando en {url} (solo local 127.0.0.1)")
-        uvicorn.run(app, host="127.0.0.1", port=puerto_real, log_level="warning")
+        uvicorn.run(
+            app,
+            host="127.0.0.1",
+            port=puerto_real,
+            log_level="warning",
+            log_config=None,
+        )
         return 0
 
     servidor = uvicorn.Server(
-        uvicorn.Config(app, host="127.0.0.1", port=puerto_real, log_level="warning")
+        uvicorn.Config(
+            app,
+            host="127.0.0.1",
+            port=puerto_real,
+            log_level="warning",
+            log_config=None,
+        )
     )
     hilo = threading.Thread(target=servidor.run, daemon=True)
     hilo.start()
@@ -174,12 +188,51 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
     ventana = webview.create_window(
         "VozChat — Habla por VB-Cable",
         url,
-        width=940,
-        height=660,
+        width=960,
+        height=720,
         resizable=False,
         on_top=estado.siempre_visible,
     )
     estado.on_top_callback = lambda val: setattr(ventana, "on_top", bool(val))
+
+    def _elegir_ruta_rvc() -> str | None:
+        resultado = ventana.create_file_dialog(
+            webview.FileDialog.SAVE,
+            directory=str(directorio_datos()),
+            save_filename="instalar_rvc.bat",
+            file_types=("Script de Windows (*.bat)",),
+        )
+        if not resultado:
+            return None
+        return str(resultado[0] if isinstance(resultado, (list, tuple)) else resultado)
+
+    estado.elegir_ruta_rvc_callback = _elegir_ruta_rvc
+
+    def _elegir_carpeta_voz() -> str | None:
+        resultado = ventana.create_file_dialog(
+            webview.FileDialog.FOLDER,
+            directory=str(directorio_datos()),
+        )
+        if not resultado:
+            return None
+        return str(resultado[0] if isinstance(resultado, (list, tuple)) else resultado)
+
+    estado.elegir_carpeta_voz_callback = _elegir_carpeta_voz
+
+    def _elegir_archivos_voz() -> list[str]:
+        resultado = ventana.create_file_dialog(
+            webview.FileDialog.OPEN,
+            directory=str(directorio_datos()),
+            allow_multiple=True,
+            file_types=("Modelos de voz (*.pth;*.index;*.onnx;*.json)",),
+        )
+        if not resultado:
+            return []
+        if isinstance(resultado, (list, tuple)):
+            return [str(r) for r in resultado]
+        return [str(resultado)]
+
+    estado.elegir_archivos_voz_callback = _elegir_archivos_voz
 
     def _enfocar_ventana() -> None:
         try:
@@ -195,7 +248,11 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
         webview.start()
     finally:
         atajo.detener()
+        detener_worker_rvc()
         servidor.should_exit = True
+        servidor.force_exit = True
+        if getattr(sys, "frozen", False):
+            os._exit(0)
     return 0
 
 

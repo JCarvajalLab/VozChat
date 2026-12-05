@@ -36,12 +36,23 @@ def _servir_persistente(RVCInference, dispositivo: str) -> int:
             modelo = str(req["model"])
             index = str(req.get("index", ""))
             pitch = max(-12, min(12, int(req.get("pitch", 0))))
+            index_rate = max(0.0, min(1.0, float(req.get("index_rate", 0.75))))
+            protect = max(0.0, min(0.5, float(req.get("protect", 0.33))))
+            f0method = str(req.get("f0method", "rmvpe"))
+            if f0method not in {"rmvpe", "pm", "harvest"}:
+                f0method = "rmvpe"
 
             if modelo_actual != (modelo, index):
                 infer.load_model(modelo, index_path=index)
                 modelo_actual = (modelo, index)
 
-            infer.set_params(f0up_key=pitch)
+            infer.set_params(
+                f0up_key=pitch,
+                f0method=f0method,
+                index_rate=index_rate,
+                protect=protect,
+                rms_mix_rate=0.25,
+            )
             infer.infer_file(str(req["input"]), str(req["output"]))
             canal_json.write(json.dumps({"ok": True}) + "\n")
             canal_json.flush()
@@ -58,6 +69,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--model", default="")
     parser.add_argument("--index", default="")
     parser.add_argument("--pitch", type=int, default=0)
+    parser.add_argument("--index-rate", type=float, default=0.75)
+    parser.add_argument("--protect", type=float, default=0.33)
+    parser.add_argument("--f0method", default="rmvpe")
     parser.add_argument("--input", default="")
     parser.add_argument("--output", default="")
     args = parser.parse_args(argv)
@@ -76,7 +90,14 @@ def main(argv: list[str] | None = None) -> int:
 
     infer = RVCInference(device=dispositivo)
     infer.load_model(args.model, index_path=args.index)
-    infer.set_params(f0up_key=max(-12, min(12, args.pitch)))
+    f0method = args.f0method if args.f0method in {"rmvpe", "pm", "harvest"} else "rmvpe"
+    infer.set_params(
+        f0up_key=max(-12, min(12, args.pitch)),
+        f0method=f0method,
+        index_rate=max(0.0, min(1.0, args.index_rate)),
+        protect=max(0.0, min(0.5, args.protect)),
+        rms_mix_rate=0.25,
+    )
     infer.infer_file(args.input, args.output)
     return 0
 
