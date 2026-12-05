@@ -592,8 +592,22 @@
     }
   });
 
-  btnAgregarVoz.addEventListener("click", () => {
-    inputSubirVoz.click();
+  btnAgregarVoz.addEventListener("click", async () => {
+    try {
+      const res = await api("/api/voces/importar-archivos", { method: "POST" });
+      if (res.usar_subida_web) {
+        inputSubirVoz.click();
+        return;
+      }
+      if (res.cancelado) {
+        mostrarFeedback("Importación cancelada.");
+        return;
+      }
+      await cargarEstado(false);
+      mostrarFeedback(`Se importaron ${(res.archivos || []).length} archivo(s) a voces/.`);
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
   });
 
   inputSubirVoz.addEventListener("change", async () => {

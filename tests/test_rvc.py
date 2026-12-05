@@ -201,3 +201,26 @@ def test_importar_carpeta_voz_copia_pth_e_index(monkeypatch, tmp_path):
     assert (tmp_path / "voces" / "descarga_goku" / "goku.pth").exists()
     assert (tmp_path / "voces" / "descarga_goku" / "added_goku.index").exists()
     assert not (tmp_path / "voces" / "descarga_goku" / "readme.txt").exists()
+
+
+def test_importar_archivos_nativos_copia_sin_truncar(monkeypatch, tmp_path):
+    client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
+    origen = tmp_path / "origen_nativo"
+    origen.mkdir()
+    pth = origen / "Xander.pth"
+    idx = origen / "Xander.index"
+    malo = origen / "malware.exe"
+    pth.write_bytes(b"a" * 2048)
+    idx.write_bytes(b"b" * 1024)
+    malo.write_bytes(b"nope")
+
+    estado.elegir_archivos_voz_callback = lambda: [str(pth), str(idx), str(malo)]
+    headers = {"X-VozChat-Token": estado.token}
+
+    resp = client.post("/api/voces/importar-archivos", headers=headers)
+    assert resp.status_code == 200
+    datos = resp.json()
+    assert sorted(datos["archivos"]) == ["Xander.index", "Xander.pth"]
+    assert (tmp_path / "voces" / "Xander.pth").read_bytes() == b"a" * 2048
+    assert (tmp_path / "voces" / "Xander.index").exists()
+    assert not (tmp_path / "voces" / "malware.exe").exists()

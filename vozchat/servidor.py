@@ -63,6 +63,7 @@ FRASE_PRUEBA = "Hola, esto es VozChat"
 _EXTENSIONES_VOZ = {".pth", ".index", ".onnx", ".json"}
 _MAX_BYTES_VOZ = 500 * 1024 * 1024
 _NOMBRE_ARCHIVO_RE = re.compile(r"[^A-Za-z0-9._-]")
+_SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
 
 def _cache_habilitada_env() -> bool:
@@ -91,6 +92,7 @@ class EstadoServidor:
     on_top_callback: Callable[[bool], None] | None = None
     elegir_ruta_rvc_callback: Callable[[], str | None] | None = None
     elegir_carpeta_voz_callback: Callable[[], str | None] | None = None
+    elegir_archivos_voz_callback: Callable[[], list[str]] | None = None
     rvc_progreso: dict[str, object] = field(
         default_factory=lambda: {
             "activo": False,
@@ -600,6 +602,46 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             "rvc": estado_rvc(estado_actual.voces_dir),
         }
 
+    @app.post("/api/voces/importar-archivos", dependencies=[Depends(verificar_token)])
+    async def api_importar_archivos_voz() -> dict[str, object]:
+        if estado_actual.elegir_archivos_voz_callback is None:
+            return {"ok": True, "usar_subida_web": True}
+
+        rutas = await to_thread.run_sync(estado_actual.elegir_archivos_voz_callback)
+        if not rutas:
+            return {"ok": False, "cancelado": True}
+
+        estado_actual.voces_dir.mkdir(parents=True, exist_ok=True)
+        base_voces = estado_actual.voces_dir.resolve()
+        copiados: list[str] = []
+
+        for ruta_str in rutas:
+            origen = Path(ruta_str)
+            if not origen.is_file():
+                continue
+            nombre_limpio = _NOMBRE_ARCHIVO_RE.sub("_", origen.name).strip(".")
+            if not nombre_limpio or Path(nombre_limpio).suffix.lower() not in _EXTENSIONES_VOZ:
+                continue
+            if origen.stat().st_size <= 0:
+                continue
+            destino = (base_voces / nombre_limpio).resolve()
+            if destino.parent != base_voces:
+                continue
+            shutil.copy2(origen, destino)
+            copiados.append(nombre_limpio)
+
+        if not copiados:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="No se seleccionaron archivos válidos (.pth, .index, .onnx o .json).",
+            )
+
+        return {
+            "ok": True,
+            "archivos": copiados,
+            "rvc": estado_rvc(estado_actual.voces_dir),
+        }
+
     @app.get("/api/rvc/descargar-instalador", dependencies=[Depends(verificar_token)])
     async def api_descargar_instalador_rvc() -> Response:
         bat_path = directorio_recursos() / "instalar_rvc.bat"
@@ -677,12 +719,20 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
         try:
             _set(10, "Creando entorno aislado .venv-rvc...")
-            subprocess.run([python_sys, "-m", "venv", str(rvc_dir)], check=True)
+            subprocess.run(
+                [python_sys, "-m", "venv", str(rvc_dir)],
+                check=True,
+                creationflags=_SUBPROCESS_FLAGS,
+            )
             py_rvc = str(rvc_dir / "Scripts" / "python.exe")
             pip_rvc = str(rvc_dir / "Scripts" / "pip.exe")
 
             _set(20, "Preparando pip 24.0 en .venv-rvc...")
-            subprocess.run([py_rvc, "-m", "pip", "install", "pip==24.0", "-q"], check=True)
+            subprocess.run(
+                [py_rvc, "-m", "pip", "install", "pip==24.0", "-q"],
+                check=True,
+                creationflags=_SUBPROCESS_FLAGS,
+            )
 
             _set(35, "Descargando e instalando PyTorch CUDA (~2.5 GB)...")
             subprocess.run(
@@ -695,10 +745,15 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                     "https://download.pytorch.org/whl/cu124",
                 ],
                 check=True,
+                creationflags=_SUBPROCESS_FLAGS,
             )
 
             _set(65, "Instalando rvc-python y dependencias de audio...")
-            subprocess.run([pip_rvc, "install", "rvc-python", "--no-deps"], check=True)
+            subprocess.run(
+                [pip_rvc, "install", "rvc-python", "--no-deps"],
+                check=True,
+                creationflags=_SUBPROCESS_FLAGS,
+            )
             subprocess.run(
                 [
                     pip_rvc,
@@ -718,6 +773,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                     "bitarray",
                 ],
                 check=True,
+                creationflags=_SUBPROCESS_FLAGS,
             )
 
             _set(85, "Descargando y descomprimiendo fairseq...")

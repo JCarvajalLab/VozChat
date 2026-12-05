@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 import subprocess
+import sys
 import tempfile
 import threading
 import wave
@@ -17,6 +18,7 @@ import numpy as np
 from vozchat.rutas import carpeta_rvc, carpeta_voces, directorio_datos, ruta_worker_rvc
 from vozchat.tts.edge import AudioGenerado, ErrorTTS
 
+_SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 _CUDA_WORKER_CACHE: bool | None = None
 _WORKER_LOCK = threading.Lock()
 _WORKER_PROC: subprocess.Popen[str] | None = None
@@ -73,6 +75,7 @@ def gpu_cuda_disponible() -> bool:
             text=True,
             timeout=15,
             check=False,
+            creationflags=_SUBPROCESS_FLAGS,
         )
         _CUDA_WORKER_CACHE = res.returncode == 0 and res.stdout.strip() == "1"
     except Exception:  # noqa: BLE001
@@ -180,6 +183,7 @@ def _inferir_con_worker_persistente(
                 stderr=subprocess.DEVNULL,
                 text=True,
                 bufsize=1,
+                creationflags=_SUBPROCESS_FLAGS,
             )
 
         assert _WORKER_PROC.stdin is not None
@@ -200,7 +204,13 @@ def _inferir_con_worker_persistente(
 
         respuesta = json.loads(respuesta_raw)
         if not respuesta.get("ok"):
-            raise ErrorTTS(f"Error en worker RVC: {respuesta.get('error', 'desconocido')}")
+            detalle = str(respuesta.get("error", "desconocido"))
+            if "PytorchStreamReader" in detalle:
+                raise ErrorTTS(
+                    f"El archivo '{modelo.ruta_pth.name}' parece estar dañado o incompleto. "
+                    "Vuelve a importarlo."
+                )
+            raise ErrorTTS(f"Error en worker RVC: {detalle}")
 
 
 def detener_worker_rvc() -> None:

@@ -218,6 +218,21 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
 
     estado.elegir_carpeta_voz_callback = _elegir_carpeta_voz
 
+    def _elegir_archivos_voz() -> list[str]:
+        resultado = ventana.create_file_dialog(
+            webview.FileDialog.OPEN,
+            directory=str(directorio_datos()),
+            allow_multiple=True,
+            file_types=("Modelos de voz (*.pth;*.index;*.onnx;*.json)",),
+        )
+        if not resultado:
+            return []
+        if isinstance(resultado, (list, tuple)):
+            return [str(r) for r in resultado]
+        return [str(resultado)]
+
+    estado.elegir_archivos_voz_callback = _elegir_archivos_voz
+
     def _enfocar_ventana() -> None:
         try:
             ventana.restore()
