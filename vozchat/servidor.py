@@ -90,6 +90,7 @@ class EstadoServidor:
     rvc_dir: Path = field(default_factory=carpeta_rvc)
     on_top_callback: Callable[[bool], None] | None = None
     elegir_ruta_rvc_callback: Callable[[], str | None] | None = None
+    elegir_carpeta_voz_callback: Callable[[], str | None] | None = None
     rvc_progreso: dict[str, object] = field(
         default_factory=lambda: {
             "activo": False,
@@ -546,6 +547,58 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         if hasattr(os, "startfile"):
             os.startfile(str(estado_actual.voces_dir))  # type: ignore[attr-defined]
         return {"ok": True, "ruta": str(estado_actual.voces_dir)}
+
+    @app.post("/api/voces/importar-carpeta", dependencies=[Depends(verificar_token)])
+    async def api_importar_carpeta_voz() -> dict[str, object]:
+        if estado_actual.elegir_carpeta_voz_callback is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="El selector de carpetas solo está disponible en la ventana de escritorio.",
+            )
+        ruta_str = await to_thread.run_sync(estado_actual.elegir_carpeta_voz_callback)
+        if not ruta_str:
+            return {"ok": False, "cancelado": True}
+
+        origen = Path(ruta_str)
+        if not origen.exists() or not origen.is_dir():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="La carpeta seleccionada no es válida.",
+            )
+
+        nombre_carpeta = _NOMBRE_ARCHIVO_RE.sub("_", origen.name).strip(".") or "voz"
+        destino_dir = (estado_actual.voces_dir / nombre_carpeta).resolve()
+        if destino_dir.parent != estado_actual.voces_dir.resolve():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Nombre de carpeta inválido.",
+            )
+
+        archivos_validos = [
+            p
+            for p in origen.iterdir()
+            if p.is_file() and p.suffix.lower() in _EXTENSIONES_VOZ and p.stat().st_size > 0
+        ]
+        if not archivos_validos:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="La carpeta no contiene archivos .pth, .index, .onnx o .json.",
+            )
+
+        destino_dir.mkdir(parents=True, exist_ok=True)
+        copiados: list[str] = []
+        for archivo in archivos_validos:
+            nombre_limpio = _NOMBRE_ARCHIVO_RE.sub("_", archivo.name).strip(".")
+            if nombre_limpio:
+                shutil.copy2(archivo, destino_dir / nombre_limpio)
+                copiados.append(nombre_limpio)
+
+        return {
+            "ok": True,
+            "carpeta": nombre_carpeta,
+            "archivos": copiados,
+            "rvc": estado_rvc(estado_actual.voces_dir),
+        }
 
     @app.get("/api/rvc/descargar-instalador", dependencies=[Depends(verificar_token)])
     async def api_descargar_instalador_rvc() -> Response:

@@ -15,8 +15,10 @@
   const valVolumen = document.getElementById("val-volumen");
   const selectMonitor = document.getElementById("select-monitor");
   const selectRvc = document.getElementById("select-rvc");
+  const btnImportarCarpeta = document.getElementById("btn-importar-carpeta");
   const btnAgregarVoz = document.getElementById("btn-agregar-voz");
   const btnAbrirVoces = document.getElementById("btn-abrir-voces");
+  const btnRecargarVoces = document.getElementById("btn-recargar-voces");
   const btnInstalarRvc = document.getElementById("btn-instalar-rvc");
   const inputSubirVoz = document.getElementById("input-subir-voz");
   const rangePitch = document.getElementById("range-pitch");
@@ -575,6 +577,21 @@
     await cargarEstado(false);
   });
 
+  btnImportarCarpeta.addEventListener("click", async () => {
+    try {
+      mostrarFeedback("Selecciona la carpeta de la voz...");
+      const res = await api("/api/voces/importar-carpeta", { method: "POST" });
+      if (res.cancelado) {
+        mostrarFeedback("Importación cancelada.");
+        return;
+      }
+      await cargarEstado(false);
+      mostrarFeedback(`Carpeta '${res.carpeta}' importada (${(res.archivos || []).length} archivo(s)).`);
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  });
+
   btnAgregarVoz.addEventListener("click", () => {
     inputSubirVoz.click();
   });
@@ -612,6 +629,15 @@
     } catch (err) {
       mostrarFeedback(err.message, true);
     }
+  });
+
+  btnRecargarVoces.addEventListener("click", async () => {
+    await cargarEstado(false);
+    mostrarFeedback("Lista de voces actualizada.");
+  });
+
+  window.addEventListener("focus", () => {
+    cargarEstado(false).catch(() => {});
   });
 
   btnInstalarRvc.addEventListener("click", () => descargarInstaladorRvc());

@@ -180,3 +180,24 @@ def test_guardar_y_desinstalar_rvc_y_abrir_vbcable(monkeypatch, tmp_path):
     prog = client.get("/api/rvc/progreso", headers=headers)
     assert prog.status_code == 200
     assert prog.json()["activo"] is False
+
+
+def test_importar_carpeta_voz_copia_pth_e_index(monkeypatch, tmp_path):
+    client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
+    origen = tmp_path / "descarga_goku"
+    origen.mkdir()
+    (origen / "goku.pth").write_bytes(b"pth-valido")
+    (origen / "added_goku.index").write_bytes(b"idx-valido")
+    (origen / "readme.txt").write_text("ignorar", encoding="utf-8")
+
+    estado.elegir_carpeta_voz_callback = lambda: str(origen)
+    headers = {"X-VozChat-Token": estado.token}
+
+    resp = client.post("/api/voces/importar-carpeta", headers=headers)
+    assert resp.status_code == 200
+    datos = resp.json()
+    assert datos["carpeta"] == "descarga_goku"
+    assert sorted(datos["archivos"]) == ["added_goku.index", "goku.pth"]
+    assert (tmp_path / "voces" / "descarga_goku" / "goku.pth").exists()
+    assert (tmp_path / "voces" / "descarga_goku" / "added_goku.index").exists()
+    assert not (tmp_path / "voces" / "descarga_goku" / "readme.txt").exists()

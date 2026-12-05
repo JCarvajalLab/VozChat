@@ -207,6 +207,17 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
 
     estado.elegir_ruta_rvc_callback = _elegir_ruta_rvc
 
+    def _elegir_carpeta_voz() -> str | None:
+        resultado = ventana.create_file_dialog(
+            webview.FileDialog.FOLDER,
+            directory=str(directorio_datos()),
+        )
+        if not resultado:
+            return None
+        return str(resultado[0] if isinstance(resultado, (list, tuple)) else resultado)
+
+    estado.elegir_carpeta_voz_callback = _elegir_carpeta_voz
+
     def _enfocar_ventana() -> None:
         try:
             ventana.restore()
