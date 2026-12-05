@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -83,6 +84,37 @@ def gpu_cuda_disponible() -> bool:
     return _CUDA_WORKER_CACHE
 
 
+def _buscar_index_para_pth(pth: Path, base: Path) -> Path | None:
+    """Encuentra el archivo .index correspondiente a un modelo .pth."""
+    index_hermano = pth.with_suffix(".index")
+    if index_hermano.exists():
+        return index_hermano
+
+    indices = sorted(pth.parent.glob("*.index"))
+    nombre = pth.stem
+    coincidentes = [i for i in indices if nombre.lower() in i.stem.lower()]
+    if coincidentes:
+        return coincidentes[0]
+
+    alias = re.sub(
+        r"(_e\d+|_s\d+|_\d+e|_v\d+|_20\d{2}|_by[a-z0-9]+)+$",
+        "",
+        nombre,
+        flags=re.IGNORECASE,
+    )
+    primer_token = nombre.split("_")[0]
+    for indice in indices:
+        stem_lower = indice.stem.lower()
+        if (alias and alias.lower() in stem_lower) or (
+            len(primer_token) >= 4 and primer_token.lower() in stem_lower
+        ):
+            return indice
+
+    if pth.parent != base and indices:
+        return indices[0]
+    return None
+
+
 def buscar_modelos_rvc(directorio: Path | None = None) -> list[ModeloRVC]:
     """Escanea voces/ (hasta 1 subnivel) buscando modelos .pth y su .index opcional."""
     base = carpeta_voces() if directorio is None else directorio
@@ -98,18 +130,7 @@ def buscar_modelos_rvc(directorio: Path | None = None) -> list[ModeloRVC]:
         if nombre in nombres_vistos:
             continue
         nombres_vistos.add(nombre)
-        index_hermano = pth.with_suffix(".index")
-        ruta_index = index_hermano if index_hermano.exists() else None
-        if ruta_index is None:
-            coincidentes = sorted(
-                i for i in pth.parent.glob("*.index") if nombre.lower() in i.stem.lower()
-            )
-            if coincidentes:
-                ruta_index = coincidentes[0]
-            elif pth.parent != base:
-                indices = sorted(pth.parent.glob("*.index"))
-                if indices:
-                    ruta_index = indices[0]
+        ruta_index = _buscar_index_para_pth(pth, base)
         modelos.append(ModeloRVC(nombre=nombre, ruta_pth=pth, ruta_index=ruta_index))
     return modelos
 
@@ -298,6 +319,7 @@ def convertir_con_rvc(
                     f0method=metodo_f0,
                     index_rate=index_acotado,
                     protect=protect_acotado,
+                    rms_mix_rate=0.25,
                 )
                 infer.infer_file(str(entrada_wav), str(salida_wav))
             else:

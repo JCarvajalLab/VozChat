@@ -51,6 +51,7 @@ def _servir_persistente(RVCInference, dispositivo: str) -> int:
                 f0method=f0method,
                 index_rate=index_rate,
                 protect=protect,
+                rms_mix_rate=0.25,
             )
             infer.infer_file(str(req["input"]), str(req["output"]))
             canal_json.write(json.dumps({"ok": True}) + "\n")
@@ -95,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
         f0method=f0method,
         index_rate=max(0.0, min(1.0, args.index_rate)),
         protect=max(0.0, min(0.5, args.protect)),
+        rms_mix_rate=0.25,
     )
     infer.infer_file(args.input, args.output)
     return 0

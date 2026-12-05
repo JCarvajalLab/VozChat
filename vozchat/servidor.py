@@ -82,7 +82,7 @@ class EstadoServidor:
 
     config: Configuracion = field(default_factory=Configuracion.desde_entorno)
     token: str = field(default_factory=lambda: secrets.token_urlsafe(32))
-    voz: str = "es-MX-DaliaNeural"
+    voz: str = "es-MX-JorgeNeural"
     velocidad: float = 1.0
     volumen: float = 1.0
     salida_id: int | None = None
@@ -509,10 +509,10 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         if body.rvc_protect is not None:
             estado_actual.rvc_protect = body.rvc_protect
         if body.rvc_modo is not None:
-            if body.rvc_modo not in {"rmvpe", "pm"}:
+            if body.rvc_modo not in {"rmvpe", "harvest", "pm"}:
                 raise HTTPException(
                     status_code=400,
-                    detail="Modo RVC inválido (usa 'rmvpe' o 'pm').",
+                    detail="Modo RVC inválido (usa 'rmvpe', 'harvest' o 'pm').",
                 )
             estado_actual.rvc_modo = body.rvc_modo
 

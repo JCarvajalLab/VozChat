@@ -147,7 +147,7 @@ def test_servidor_configura_y_usa_rvc_con_cache(monkeypatch, tmp_path):
 
     bad_cfg = client.post(
         "/api/config",
-        json={"rvc_modo": "harvest"},
+        json={"rvc_modo": "invalido"},
         headers=headers,
     )
     assert bad_cfg.status_code == 400
@@ -340,3 +340,14 @@ def test_servidor_autodetecta_rvc_y_alterna_modo_manual(monkeypatch, tmp_path):
     assert r_auto.json()["config"]["rvc_index_rate"] == 0.0
     assert r_auto.json()["config"]["rvc_protect"] == 0.35
     assert r_auto.json()["config"]["rvc_modo"] == "rmvpe"
+
+
+def test_buscar_modelos_empareja_index_con_sufijos_de_entrenamiento(tmp_path):
+    (tmp_path / "MuebleOAlgo_e250_s8500.pth").write_bytes(b"pth")
+    idx = tmp_path / "added_IVF959_Flat_nprobe_1_MuebleOAlgo_v2.index"
+    idx.write_bytes(b"idx")
+
+    modelos = rvc.buscar_modelos_rvc(tmp_path)
+    assert len(modelos) == 1
+    assert modelos[0].nombre == "MuebleOAlgo_e250_s8500"
+    assert modelos[0].ruta_index == idx
