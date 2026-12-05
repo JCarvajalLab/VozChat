@@ -203,6 +203,24 @@ def _inferir_con_worker_persistente(
             raise ErrorTTS(f"Error en worker RVC: {respuesta.get('error', 'desconocido')}")
 
 
+def detener_worker_rvc() -> None:
+    """Cierra el proceso worker persistente de RVC si está activo."""
+    global _WORKER_PROC  # noqa: PLW0603
+    with _WORKER_LOCK:
+        if _WORKER_PROC is not None:
+            try:
+                if _WORKER_PROC.poll() is None:
+                    _WORKER_PROC.terminate()
+                    _WORKER_PROC.wait(timeout=3)
+            except Exception:  # noqa: BLE001
+                try:
+                    _WORKER_PROC.kill()
+                except Exception:  # noqa: BLE001
+                    pass
+            finally:
+                _WORKER_PROC = None
+
+
 def convertir_con_rvc(
     audio: AudioGenerado,
     nombre_modelo: str,

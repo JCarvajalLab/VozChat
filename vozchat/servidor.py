@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 import re
 import secrets
+import shutil
+import webbrowser
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -28,10 +30,11 @@ from vozchat.audio.reproductor import (
 from vozchat.cache import CacheAudio
 from vozchat.cola import ColaMensajes, ElementoCola
 from vozchat.config import Configuracion, LimitadorTasa, validar_texto
-from vozchat.diagnostico import ejecutar_diagnostico
+from vozchat.diagnostico import URL_DESCARGA_VBCABLE, ejecutar_diagnostico
 from vozchat.frases import cargar_frases_rapidas, guardar_frases_rapidas
 from vozchat.rutas import (
     carpeta_cache,
+    carpeta_rvc,
     carpeta_voces,
     carpeta_web,
     directorio_datos,
@@ -46,7 +49,7 @@ from vozchat.tts.edge import (
     verificar_edge_tts_async,
 )
 from vozchat.tts.piper import piper_disponible, sintetizar_piper_pcm
-from vozchat.tts.rvc import convertir_con_rvc, estado_rvc
+from vozchat.tts.rvc import convertir_con_rvc, detener_worker_rvc, estado_rvc
 
 WEB_DIR = carpeta_web()
 RAIZ_DIR = directorio_datos()
@@ -78,7 +81,9 @@ class EstadoServidor:
     cache_dir: Path | None = field(default_factory=carpeta_cache)
     frases_path: Path = field(default_factory=lambda: carpeta_cache() / "frases_rapidas.json")
     voces_dir: Path = field(default_factory=carpeta_voces)
+    rvc_dir: Path = field(default_factory=carpeta_rvc)
     on_top_callback: Callable[[bool], None] | None = None
+    elegir_ruta_rvc_callback: Callable[[], str | None] | None = None
     historial: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=30))
     voces_cache: list[dict[str, str]] | None = None
     frases_rapidas: list[str] = field(init=False)
@@ -543,5 +548,43 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             media_type="application/octet-stream",
             headers={"Content-Disposition": 'attachment; filename="instalar_rvc.bat"'},
         )
+
+    @app.post("/api/rvc/guardar-instalador", dependencies=[Depends(verificar_token)])
+    async def api_guardar_instalador_rvc() -> dict[str, object]:
+        bat_path = directorio_recursos() / "instalar_rvc.bat"
+        if not bat_path.exists():
+            bat_path = RAIZ_DIR / "instalar_rvc.bat"
+        if not bat_path.exists():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No se encontró instalar_rvc.bat.",
+            )
+
+        if estado_actual.elegir_ruta_rvc_callback is None:
+            return {"ok": True, "usar_descarga_web": True}
+
+        ruta_str = await to_thread.run_sync(estado_actual.elegir_ruta_rvc_callback)
+        if not ruta_str:
+            return {"ok": False, "cancelado": True}
+
+        destino = Path(ruta_str)
+        if destino.suffix.lower() != ".bat":
+            destino = destino.with_suffix(".bat")
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_bytes(bat_path.read_bytes())
+        return {"ok": True, "ruta": str(destino)}
+
+    @app.post("/api/rvc/desinstalar", dependencies=[Depends(verificar_token)])
+    async def api_desinstalar_rvc() -> dict[str, object]:
+        detener_worker_rvc()
+        estado_actual.modelo_rvc = None
+        if estado_actual.rvc_dir.exists():
+            shutil.rmtree(estado_actual.rvc_dir)
+        return {"ok": True}
+
+    @app.post("/api/sistema/abrir-vbcable", dependencies=[Depends(verificar_token)])
+    async def api_abrir_vbcable() -> dict[str, object]:
+        webbrowser.open(URL_DESCARGA_VBCABLE)
+        return {"ok": True, "url": URL_DESCARGA_VBCABLE}
 
     return app

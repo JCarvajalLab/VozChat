@@ -150,3 +150,29 @@ def test_descargar_instalador_rvc_bat(monkeypatch, tmp_path):
     assert resp.status_code == 200
     assert "instalar_rvc.bat" in resp.headers.get("content-disposition", "")
     assert ".venv-rvc" in resp.text
+
+
+def test_guardar_y_desinstalar_rvc_y_abrir_vbcable(monkeypatch, tmp_path):
+    client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
+    rvc_dir = tmp_path / ".venv-rvc"
+    rvc_dir.mkdir()
+    (rvc_dir / "dummy.txt").write_text("x", encoding="utf-8")
+    estado.rvc_dir = rvc_dir
+    destino_bat = tmp_path / "elegido" / "instalar_rvc.bat"
+    estado.elegir_ruta_rvc_callback = lambda: str(destino_bat)
+
+    headers = {"X-VozChat-Token": estado.token}
+    guardado = client.post("/api/rvc/guardar-instalador", headers=headers)
+    assert guardado.status_code == 200
+    assert guardado.json()["ok"] is True
+    assert destino_bat.exists()
+
+    desinst = client.post("/api/rvc/desinstalar", headers=headers)
+    assert desinst.status_code == 200
+    assert not rvc_dir.exists()
+
+    abiertas = []
+    monkeypatch.setattr(servidor.webbrowser, "open", lambda u: abiertas.append(u) or True)
+    vb = client.post("/api/sistema/abrir-vbcable", headers=headers)
+    assert vb.status_code == 200
+    assert abiertas == ["https://vb-audio.com/Cable/"]

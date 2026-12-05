@@ -37,6 +37,7 @@
   const meterValor = document.getElementById("meter-valor");
   const alertaCritica = document.getElementById("alerta-critica");
   const alertaCriticaTexto = document.getElementById("alerta-critica-texto");
+  const btnDescargarVbCableAlerta = document.getElementById("btn-descargar-vbcable-alerta");
   const btnIrDiagnostico = document.getElementById("btn-ir-diagnostico");
   const tabEscribir = document.getElementById("tab-escribir");
   const tabEstado = document.getElementById("tab-estado");
@@ -164,14 +165,20 @@
       alertaCritica.classList.remove("hidden");
       const rojo = diag.items.find((i) => i.estado === "rojo");
       alertaCriticaTexto.textContent = rojo ? rojo.mensaje : "Hay un problema de audio.";
+      const faltaCable = diag.items.some(
+        (i) => i.id === "vb_cable" && i.estado === "rojo"
+      );
+      btnDescargarVbCableAlerta.classList.toggle("hidden", !faltaCable);
     } else if (tieneAmarillo) {
       estadoPillDot.classList.add("dot-amarillo");
       estadoPillTexto.textContent = "Estado";
       alertaCritica.classList.add("hidden");
+      btnDescargarVbCableAlerta.classList.add("hidden");
     } else {
       estadoPillDot.classList.add("dot-verde");
       estadoPillTexto.textContent = "Estado (OK)";
       alertaCritica.classList.add("hidden");
+      btnDescargarVbCableAlerta.classList.add("hidden");
     }
 
     for (const item of diag.items) {
@@ -189,14 +196,13 @@
       li.appendChild(titulo);
       li.appendChild(msg);
 
-      if (item.accion === "descargar_vbcable" && item.url) {
-        const link = document.createElement("a");
-        link.href = item.url;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.className = "btn btn-primary btn-sm diag-action";
-        link.textContent = "Descargar VB-Cable";
-        li.appendChild(link);
+      if (item.accion === "descargar_vbcable") {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-primary btn-sm diag-action";
+        btn.textContent = "Descargar VB-Cable";
+        btn.addEventListener("click", () => abrirWebVbCable());
+        li.appendChild(btn);
       } else if (item.accion === "usar_cable_input") {
         const btn = document.createElement("button");
         btn.type = "button";
@@ -218,8 +224,15 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "btn btn-primary btn-sm diag-action";
-        btn.textContent = "Descargar instalar_rvc.bat";
+        btn.textContent = "Guardar instalar_rvc.bat";
         btn.addEventListener("click", () => descargarInstaladorRvc());
+        li.appendChild(btn);
+      } else if (item.accion === "desinstalar_rvc") {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-secondary btn-sm diag-action";
+        btn.textContent = "Desinstalar RVC";
+        btn.addEventListener("click", () => desinstalarRvc());
         li.appendChild(btn);
       }
 
@@ -283,9 +296,28 @@
     btnInstalarRvc.classList.toggle("hidden", backendRvcOk);
   }
 
+  async function abrirWebVbCable() {
+    try {
+      await api("/api/sistema/abrir-vbcable", { method: "POST" });
+      mostrarFeedback("Abriendo vb-audio.com/Cable/ en tu navegador...");
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  }
+
   async function descargarInstaladorRvc() {
     try {
-      mostrarFeedback("Descargando instalar_rvc.bat...");
+      mostrarFeedback("Elige dónde guardar instalar_rvc.bat...");
+      const res = await api("/api/rvc/guardar-instalador", { method: "POST" });
+      if (res.cancelado) {
+        mostrarFeedback("Guardado cancelado.");
+        return;
+      }
+      if (res.ruta) {
+        mostrarFeedback(`Guardado en: ${res.ruta}`);
+        return;
+      }
+
       const resp = await fetch("/api/rvc/descargar-instalador", {
         headers: { "X-VozChat-Token": token },
       });
@@ -302,6 +334,20 @@
       a.remove();
       URL.revokeObjectURL(url);
       mostrarFeedback("Descargado instalar_rvc.bat. Ejecútalo junto a VozChat.exe.");
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function desinstalarRvc() {
+    if (!window.confirm("¿Eliminar la carpeta .venv-rvc para desinstalar RVC?")) {
+      return;
+    }
+    try {
+      mostrarFeedback("Desinstalando RVC...");
+      await api("/api/rvc/desinstalar", { method: "POST" });
+      await cargarEstado(false);
+      mostrarFeedback("RVC desinstalado correctamente.");
     } catch (err) {
       mostrarFeedback(err.message, true);
     }
@@ -536,6 +582,7 @@
   tabEscribir.addEventListener("click", () => cambiarVista("escribir"));
   tabEstado.addEventListener("click", () => cambiarVista("estado"));
   btnIrDiagnostico.addEventListener("click", () => cambiarVista("estado"));
+  btnDescargarVbCableAlerta.addEventListener("click", () => abrirWebVbCable());
 
   btnProbar.addEventListener("click", async () => {
     try {

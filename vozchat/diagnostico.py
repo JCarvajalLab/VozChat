@@ -173,6 +173,7 @@ def ejecutar_diagnostico(
                 titulo="Voces personalizadas (RVC)",
                 estado="verde",
                 mensaje=f"{len(rvc_modelos)} modelo(s) listos ({hw}). Carpeta RVC: {rvc_ruta}",
+                accion="desinstalar_rvc",
             )
         )
     elif rvc_backend:
@@ -182,6 +183,7 @@ def ejecutar_diagnostico(
                 titulo="Voces personalizadas (RVC)",
                 estado="amarillo",
                 mensaje=f"RVC instalado en {rvc_ruta}; agrega un .pth en voces/.",
+                accion="desinstalar_rvc",
             )
         )
     else:

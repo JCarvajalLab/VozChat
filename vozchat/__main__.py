@@ -19,6 +19,7 @@ from vozchat.audio.dispositivos import (
 )
 from vozchat.audio.reproductor import ErrorReproduccion, reproducir_pcm
 from vozchat.config import Configuracion, LimitadorTasa, validar_texto
+from vozchat.rutas import directorio_datos
 from vozchat.servidor import EstadoServidor, crear_app
 from vozchat.tts.edge import ErrorTTS, listar_voces_espanol, sintetizar_pcm
 
@@ -192,6 +193,19 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
         on_top=estado.siempre_visible,
     )
     estado.on_top_callback = lambda val: setattr(ventana, "on_top", bool(val))
+
+    def _elegir_ruta_rvc() -> str | None:
+        resultado = ventana.create_file_dialog(
+            webview.FileDialog.SAVE,
+            directory=str(directorio_datos()),
+            save_filename="instalar_rvc.bat",
+            file_types=("Script de Windows (*.bat)",),
+        )
+        if not resultado:
+            return None
+        return str(resultado[0] if isinstance(resultado, (list, tuple)) else resultado)
+
+    estado.elegir_ruta_rvc_callback = _elegir_ruta_rvc
 
     def _enfocar_ventana() -> None:
         try:
