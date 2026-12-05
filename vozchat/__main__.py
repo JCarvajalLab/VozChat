@@ -188,8 +188,8 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
     ventana = webview.create_window(
         "VozChat — Habla por VB-Cable",
         url,
-        width=940,
-        height=710,
+        width=960,
+        height=720,
         resizable=False,
         on_top=estado.siempre_visible,
     )

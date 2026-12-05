@@ -114,6 +114,21 @@ def buscar_modelos_rvc(directorio: Path | None = None) -> list[ModeloRVC]:
     return modelos
 
 
+def parametros_recomendados_rvc(modelo: ModeloRVC) -> dict[str, float | str]:
+    """Calcula parámetros RVC recomendados según la presencia y tamaño del .index."""
+    if modelo.ruta_index is None:
+        return {"rvc_index_rate": 0.0, "rvc_protect": 0.35, "rvc_modo": "rmvpe"}
+    try:
+        mb = modelo.ruta_index.stat().st_size / (1024 * 1024)
+    except OSError:
+        return {"rvc_index_rate": 0.75, "rvc_protect": 0.33, "rvc_modo": "rmvpe"}
+    if mb < 15:
+        return {"rvc_index_rate": 0.60, "rvc_protect": 0.35, "rvc_modo": "rmvpe"}
+    if mb <= 80:
+        return {"rvc_index_rate": 0.75, "rvc_protect": 0.33, "rvc_modo": "rmvpe"}
+    return {"rvc_index_rate": 0.85, "rvc_protect": 0.30, "rvc_modo": "rmvpe"}
+
+
 def estado_rvc(directorio: Path | None = None) -> dict[str, object]:
     """Devuelve el estado actual de RVC, GPU, ruta de instalación y modelos."""
     modelos = buscar_modelos_rvc(directorio)
@@ -127,6 +142,7 @@ def estado_rvc(directorio: Path | None = None) -> dict[str, object]:
             {
                 "nombre": m.nombre,
                 "tiene_index": m.ruta_index is not None,
+                "recomendado": parametros_recomendados_rvc(m),
             }
             for m in modelos
         ],

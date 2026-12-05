@@ -55,7 +55,13 @@ from vozchat.tts.edge import (
     verificar_edge_tts_async,
 )
 from vozchat.tts.piper import piper_disponible, sintetizar_piper_pcm
-from vozchat.tts.rvc import convertir_con_rvc, detener_worker_rvc, estado_rvc
+from vozchat.tts.rvc import (
+    buscar_modelos_rvc,
+    convertir_con_rvc,
+    detener_worker_rvc,
+    estado_rvc,
+    parametros_recomendados_rvc,
+)
 
 WEB_DIR = carpeta_web()
 RAIZ_DIR = directorio_datos()
@@ -86,6 +92,7 @@ class EstadoServidor:
     rvc_index_rate: float = 0.75
     rvc_protect: float = 0.33
     rvc_modo: str = "rmvpe"
+    rvc_manual: bool = False
     siempre_visible: bool = False
     atajo_activo: bool = False
     cache_dir: Path | None = field(default_factory=carpeta_cache)
@@ -153,6 +160,7 @@ class SolicitudConfig(BaseModel):
     rvc_index_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     rvc_protect: float | None = Field(default=None, ge=0.0, le=0.5)
     rvc_modo: str | None = None
+    rvc_manual: bool | None = None
 
 
 class SolicitudFrases(BaseModel):
@@ -167,6 +175,18 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
     if WEB_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+
+    def _aplicar_recomendados_rvc(nombre_modelo: str | None) -> None:
+        if not nombre_modelo:
+            return
+        modelos = buscar_modelos_rvc(estado_actual.voces_dir)
+        modelo = next((m for m in modelos if m.nombre == nombre_modelo), None)
+        if modelo is None:
+            return
+        rec = parametros_recomendados_rvc(modelo)
+        estado_actual.rvc_index_rate = float(rec["rvc_index_rate"])
+        estado_actual.rvc_protect = float(rec["rvc_protect"])
+        estado_actual.rvc_modo = str(rec["rvc_modo"])
 
     def verificar_token(
         x_vozchat_token: Annotated[str | None, Header(alias="X-VozChat-Token")] = None,
@@ -225,6 +245,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "rvc_index_rate": estado_actual.rvc_index_rate,
                 "rvc_protect": estado_actual.rvc_protect,
                 "rvc_modo": estado_actual.rvc_modo,
+                "rvc_manual": estado_actual.rvc_manual,
                 "siempre_visible": estado_actual.siempre_visible,
                 "atajo_activo": estado_actual.atajo_activo,
                 "max_text_length": estado_actual.config.max_text_length,
@@ -468,10 +489,18 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 except Exception:  # noqa: BLE001
                     pass
 
+        if body.rvc_manual is not None:
+            estado_actual.rvc_manual = body.rvc_manual
+
         if body.desactivar_rvc:
             estado_actual.modelo_rvc = None
         elif body.modelo_rvc is not None:
             estado_actual.modelo_rvc = body.modelo_rvc.strip() or None
+            if estado_actual.modelo_rvc and not estado_actual.rvc_manual:
+                _aplicar_recomendados_rvc(estado_actual.modelo_rvc)
+
+        if body.rvc_manual is False and estado_actual.modelo_rvc:
+            _aplicar_recomendados_rvc(estado_actual.modelo_rvc)
 
         if body.pitch_rvc is not None:
             estado_actual.pitch_rvc = body.pitch_rvc
@@ -500,6 +529,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "rvc_index_rate": estado_actual.rvc_index_rate,
                 "rvc_protect": estado_actual.rvc_protect,
                 "rvc_modo": estado_actual.rvc_modo,
+                "rvc_manual": estado_actual.rvc_manual,
                 "siempre_visible": estado_actual.siempre_visible,
             },
         }

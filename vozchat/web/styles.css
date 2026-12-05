@@ -49,7 +49,7 @@ body {
 
 .app-shell {
   width: 100%;
-  max-width: 940px;
+  max-width: 960px;
   height: 100vh;
   margin: 0 auto;
   padding: 16px 18px;
@@ -200,7 +200,7 @@ body {
 /* Workspace layout */
 .workspace-grid {
   display: grid;
-  grid-template-columns: 1.55fr 1fr;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
   gap: 14px;
   align-items: stretch;
   flex: 1;
@@ -210,7 +210,9 @@ body {
 .left-column {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
 }
 
 .card {
@@ -373,34 +375,67 @@ input:focus-visible {
 /* Controls */
 .controls-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 11px 14px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 9px 12px;
 }
 
 .control-wide {
   grid-column: 1 / -1;
 }
 
-.rvc-tuning-grid {
-  display: grid;
-  grid-template-columns: 1.15fr 1fr 1fr;
-  gap: 8px 12px;
-  padding: 8px 10px;
+.rvc-tuning-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 10px;
   background: rgba(15, 23, 42, 0.35);
   border: 1px solid rgba(148, 163, 184, 0.14);
   border-radius: 10px;
+  min-width: 0;
+}
+
+.rvc-tuning-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.rvc-manual-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text);
+  cursor: pointer;
+  user-select: none;
+  font-weight: 500;
+}
+
+.rvc-manual-toggle input {
+  accent-color: var(--primary);
+  margin: 0;
+}
+
+.rvc-tuning-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px 10px;
 }
 
 .control-group {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   font-size: 0.82rem;
+  min-width: 0;
 }
 
 .control-group label {
   display: flex;
   justify-content: space-between;
+  gap: 6px;
   color: var(--muted);
 }
 
@@ -416,11 +451,14 @@ input:focus-visible {
 }
 
 .rvc-row select {
+  width: auto;
   flex: 1;
   min-width: 0;
 }
 
 select {
+  width: 100%;
+  min-width: 0;
   padding: 7px 10px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -435,8 +473,15 @@ select:disabled {
 }
 
 input[type="range"] {
+  width: 100%;
+  min-width: 0;
   accent-color: var(--primary);
   margin: 2px 0;
+}
+
+input[type="range"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* Buttons */
@@ -494,6 +539,7 @@ input[type="range"] {
 .history-card {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
   max-height: 100%;
 }

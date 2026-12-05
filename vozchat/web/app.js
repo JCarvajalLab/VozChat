@@ -28,6 +28,7 @@
   const valRvcIndex = document.getElementById("val-rvc-index");
   const rangeRvcProtect = document.getElementById("range-rvc-protect");
   const valRvcProtect = document.getElementById("val-rvc-protect");
+  const chkRvcManual = document.getElementById("chk-rvc-manual");
   const chkSiempreVisible = document.getElementById("chk-siempre-visible");
   const badgeAtajo = document.getElementById("badge-atajo");
   const listaFrases = document.getElementById("lista-frases");
@@ -334,8 +335,17 @@
     rangeRvcProtect.value = String(Math.round(protVal * 100));
     valRvcProtect.textContent = protVal.toFixed(2);
 
-    selectVoz.disabled = false;
-    selectVoz.title = "Define el acento, idioma y ritmo base antes de convertir con RVC";
+    const rvcManual = Boolean(config.rvc_manual);
+    chkRvcManual.checked = rvcManual;
+    selectRvcModo.disabled = !rvcManual;
+    rangeRvcIndex.disabled = !rvcManual;
+    rangeRvcProtect.disabled = !rvcManual;
+
+    const rvcActivo = Boolean(modeloActivo);
+    selectVoz.disabled = rvcActivo;
+    selectVoz.title = rvcActivo
+      ? "Desactivado mientras usas una voz personalizada RVC"
+      : "";
 
     const backendRvcOk = Boolean(rvcInfo && rvcInfo.backend_disponible);
     btnInstalarRvc.classList.toggle("hidden", backendRvcOk);
@@ -691,6 +701,14 @@
       method: "POST",
       body: JSON.stringify({ pitch_rvc: Number(rangePitch.value) }),
     });
+  });
+
+  chkRvcManual.addEventListener("change", async () => {
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ rvc_manual: chkRvcManual.checked }),
+    });
+    await cargarEstado(false);
   });
 
   selectRvcModo.addEventListener("change", async () => {

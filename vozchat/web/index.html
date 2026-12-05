@@ -112,27 +112,36 @@
             </div>
 
             <div class="control-group">
-              <label for="select-voz">Voz base (ritmo/acento)</label>
+              <label for="select-voz">Voz base</label>
               <select id="select-voz"></select>
             </div>
 
-            <div class="rvc-tuning-grid control-wide" title="Ajustes de calidad, dicción y velocidad para RVC">
-              <div class="control-group">
-                <label for="select-rvc-modo">Motor RVC</label>
-                <select id="select-rvc-modo">
-                  <option value="rmvpe">RMVPE (GPU · Mejor)</option>
-                  <option value="pm">PM (Ultra rápido)</option>
-                </select>
+            <div class="rvc-tuning-box control-wide" title="Se ajusta automáticamente al leer .pth e .index; activa Editar manual para ajustarlo">
+              <div class="rvc-tuning-header">
+                <span>Ajuste automático por voz</span>
+                <label class="rvc-manual-toggle" for="chk-rvc-manual">
+                  <input id="chk-rvc-manual" type="checkbox">
+                  <span>Editar manual</span>
+                </label>
               </div>
+              <div class="rvc-tuning-grid">
+                <div class="control-group">
+                  <label for="select-rvc-modo">Motor RVC</label>
+                  <select id="select-rvc-modo" disabled>
+                    <option value="rmvpe">RMVPE (GPU)</option>
+                    <option value="pm">PM (Rápido)</option>
+                  </select>
+                </div>
 
-              <div class="control-group">
-                <label for="range-rvc-index">Acento (.index) <strong id="val-rvc-index">75%</strong></label>
-                <input id="range-rvc-index" type="range" min="0" max="100" step="5" value="75">
-              </div>
+                <div class="control-group">
+                  <label for="range-rvc-index">Acento (.index) <strong id="val-rvc-index">75%</strong></label>
+                  <input id="range-rvc-index" type="range" min="0" max="100" step="5" value="75" disabled>
+                </div>
 
-              <div class="control-group">
-                <label for="range-rvc-protect">Dicción <strong id="val-rvc-protect">0.33</strong></label>
-                <input id="range-rvc-protect" type="range" min="0" max="50" step="1" value="33">
+                <div class="control-group">
+                  <label for="range-rvc-protect">Dicción <strong id="val-rvc-protect">0.33</strong></label>
+                  <input id="range-rvc-protect" type="range" min="0" max="50" step="1" value="33" disabled>
+                </div>
               </div>
             </div>
 
