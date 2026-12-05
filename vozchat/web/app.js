@@ -15,6 +15,10 @@
   const valVolumen = document.getElementById("val-volumen");
   const selectMonitor = document.getElementById("select-monitor");
   const selectRvc = document.getElementById("select-rvc");
+  const btnAgregarVoz = document.getElementById("btn-agregar-voz");
+  const btnAbrirVoces = document.getElementById("btn-abrir-voces");
+  const btnInstalarRvc = document.getElementById("btn-instalar-rvc");
+  const inputSubirVoz = document.getElementById("input-subir-voz");
   const rangePitch = document.getElementById("range-pitch");
   const valPitch = document.getElementById("val-pitch");
   const chkSiempreVisible = document.getElementById("chk-siempre-visible");
@@ -210,6 +214,13 @@
           }
         });
         li.appendChild(btn);
+      } else if (item.accion === "descargar_rvc_bat") {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-primary btn-sm diag-action";
+        btn.textContent = "Descargar instalar_rvc.bat";
+        btn.addEventListener("click", () => descargarInstaladorRvc());
+        li.appendChild(btn);
       }
 
       listaDiag.appendChild(li);
@@ -267,6 +278,33 @@
     selectVoz.title = rvcActivo
       ? "Desactivado mientras usas una voz personalizada RVC"
       : "";
+
+    const backendRvcOk = Boolean(rvcInfo && rvcInfo.backend_disponible);
+    btnInstalarRvc.classList.toggle("hidden", backendRvcOk);
+  }
+
+  async function descargarInstaladorRvc() {
+    try {
+      mostrarFeedback("Descargando instalar_rvc.bat...");
+      const resp = await fetch("/api/rvc/descargar-instalador", {
+        headers: { "X-VozChat-Token": token },
+      });
+      if (!resp.ok) {
+        throw new Error("No se pudo descargar instalar_rvc.bat.");
+      }
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "instalar_rvc.bat";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      mostrarFeedback("Descargado instalar_rvc.bat. Ejecútalo junto a VozChat.exe.");
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
   }
 
   async function cargarVoces(vozActual) {
@@ -436,6 +474,47 @@
     });
     await cargarEstado(false);
   });
+
+  btnAgregarVoz.addEventListener("click", () => {
+    inputSubirVoz.click();
+  });
+
+  inputSubirVoz.addEventListener("change", async () => {
+    const archivos = Array.from(inputSubirVoz.files || []);
+    if (archivos.length === 0) return;
+    try {
+      mostrarFeedback(`Importando ${archivos.length} archivo(s) a voces/...`);
+      for (const archivo of archivos) {
+        const resp = await fetch("/api/voces/importar", {
+          method: "POST",
+          headers: {
+            "X-VozChat-Token": token,
+            "X-Archivo-Nombre": archivo.name,
+          },
+          body: archivo,
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          throw new Error(data.detail || `Error al importar ${archivo.name}`);
+        }
+      }
+      inputSubirVoz.value = "";
+      await cargarEstado(false);
+      mostrarFeedback("Voz agregada a voces/ correctamente.");
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  });
+
+  btnAbrirVoces.addEventListener("click", async () => {
+    try {
+      await api("/api/voces/abrir-carpeta", { method: "POST" });
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  });
+
+  btnInstalarRvc.addEventListener("click", () => descargarInstaladorRvc());
 
   rangePitch.addEventListener("input", () => {
     const p = Number(rangePitch.value);

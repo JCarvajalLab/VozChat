@@ -190,7 +190,12 @@ def ejecutar_diagnostico(
                 id="rvc",
                 titulo="Voces personalizadas (RVC)",
                 estado="amarillo",
-                mensaje=f"RVC no instalado (opcional). Si lo instalas con instalar_rvc.bat se guardará en: {rvc_ruta}",
+                mensaje=(
+                    "RVC no instalado (opcional). Descarga y ejecuta instalar_rvc.bat "
+                    f"junto a VozChat; se guardará en: {rvc_ruta}"
+                ),
+                accion="descargar_rvc_bat",
+                url="/api/rvc/descargar-instalador",
             )
         )
 

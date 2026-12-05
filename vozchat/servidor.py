@@ -14,7 +14,7 @@ from typing import Annotated
 
 from anyio import to_thread
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -30,7 +30,13 @@ from vozchat.cola import ColaMensajes, ElementoCola
 from vozchat.config import Configuracion, LimitadorTasa, validar_texto
 from vozchat.diagnostico import ejecutar_diagnostico
 from vozchat.frases import cargar_frases_rapidas, guardar_frases_rapidas
-from vozchat.rutas import carpeta_cache, carpeta_voces, carpeta_web, directorio_datos
+from vozchat.rutas import (
+    carpeta_cache,
+    carpeta_voces,
+    carpeta_web,
+    directorio_datos,
+    directorio_recursos,
+)
 from vozchat.tts.edge import (
     AudioGenerado,
     ErrorTTS,
@@ -521,5 +527,21 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         if hasattr(os, "startfile"):
             os.startfile(str(estado_actual.voces_dir))  # type: ignore[attr-defined]
         return {"ok": True, "ruta": str(estado_actual.voces_dir)}
+
+    @app.get("/api/rvc/descargar-instalador", dependencies=[Depends(verificar_token)])
+    async def api_descargar_instalador_rvc() -> Response:
+        bat_path = directorio_recursos() / "instalar_rvc.bat"
+        if not bat_path.exists():
+            bat_path = RAIZ_DIR / "instalar_rvc.bat"
+        if not bat_path.exists():
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No se encontró instalar_rvc.bat.",
+            )
+        return Response(
+            content=bat_path.read_bytes(),
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": 'attachment; filename="instalar_rvc.bat"'},
+        )
 
     return app

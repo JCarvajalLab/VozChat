@@ -140,3 +140,13 @@ def test_importar_voz_valida_extension_y_guarda_en_voces(monkeypatch, tmp_path):
     assert ok.status_code == 200
     assert ok.json()["archivo"] == "mi_voz.pth"
     assert (tmp_path / "voces" / "mi_voz.pth").exists()
+
+
+def test_descargar_instalador_rvc_bat(monkeypatch, tmp_path):
+    client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
+    headers = {"X-VozChat-Token": estado.token}
+
+    resp = client.get("/api/rvc/descargar-instalador", headers=headers)
+    assert resp.status_code == 200
+    assert "instalar_rvc.bat" in resp.headers.get("content-disposition", "")
+    assert ".venv-rvc" in resp.text
