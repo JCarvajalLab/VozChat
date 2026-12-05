@@ -29,7 +29,7 @@ class Configuracion:
 
     max_text_length: int = 500
     rate_limit_per_sec: int = 3
-    default_voice: str = "es-MX-DaliaNeural"
+    default_voice: str = "es-MX-JorgeNeural"
     cable_keyword: str = "CABLE Input"
 
     @classmethod
@@ -38,7 +38,7 @@ class Configuracion:
         return cls(
             max_text_length=_leer_entero_env("VOZCHAT_MAX_TEXT_LENGTH", 500),
             rate_limit_per_sec=_leer_entero_env("VOZCHAT_RATE_LIMIT_PER_SEC", 3),
-            default_voice=os.getenv("VOZCHAT_DEFAULT_VOICE", "es-MX-DaliaNeural"),
+            default_voice=os.getenv("VOZCHAT_DEFAULT_VOICE", "es-MX-JorgeNeural"),
         )
 
 
