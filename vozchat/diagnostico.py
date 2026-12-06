@@ -32,6 +32,8 @@ def ejecutar_diagnostico(
     dispositivos: list[DispositivoAudio] | None = None,
     piper_ok: bool = False,
     rvc_info: dict[str, object] | None = None,
+    microfono_nombre: str | None = None,
+    microfono_silenciado: bool = False,
 ) -> dict[str, object]:
     """Evalúa el estado de VB-Cable, salida, motor de voz y monitoreo."""
     lista = listar_dispositivos_salida() if dispositivos is None else dispositivos
@@ -147,6 +149,35 @@ def ejecutar_diagnostico(
                 titulo="Escucharme (opcional)",
                 estado="neutro",
                 mensaje="Desactivado",
+            )
+        )
+
+    if microfono_nombre:
+        if microfono_silenciado:
+            items.append(
+                ItemDiagnostico(
+                    id="microfono",
+                    titulo="Puente de micrófono",
+                    estado="info",
+                    mensaje=f"Silenciado ({microfono_nombre}); solo sale TTS por VB-Cable.",
+                )
+            )
+        else:
+            items.append(
+                ItemDiagnostico(
+                    id="microfono",
+                    titulo="Puente de micrófono",
+                    estado="verde",
+                    mensaje=f"Activo ({microfono_nombre} + TTS → VB-Cable).",
+                )
+            )
+    else:
+        items.append(
+            ItemDiagnostico(
+                id="microfono",
+                titulo="Puente de micrófono",
+                estado="neutro",
+                mensaje="Desactivado (solo texto)",
             )
         )
 

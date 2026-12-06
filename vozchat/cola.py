@@ -7,8 +7,21 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from vozchat.audio.reproductor import ErrorReproduccion, detener_reproduccion, reproducir_pcm
+from typing import TYPE_CHECKING
+
+from vozchat.audio.reproductor import (
+    _EVENTO_DETENER,
+    ErrorReproduccion,
+    _obtener_sd,
+    _reproducir_en_stream,
+    aplicar_volumen,
+    detener_reproduccion,
+    reproducir_pcm,
+)
 from vozchat.tts.edge import AudioGenerado
+
+if TYPE_CHECKING:
+    from vozchat.audio.mezclador import MezcladorMicrofono
 
 
 @dataclass(frozen=True)
@@ -24,9 +37,14 @@ class ElementoCola:
 class ColaMensajes:
     """Ejecuta reproducciones de audio en orden FIFO en un hilo dedicado."""
 
-    def __init__(self, al_error: Callable[[Exception], None] | None = None) -> None:
+    def __init__(
+        self,
+        al_error: Callable[[Exception], None] | None = None,
+        mezclador: MezcladorMicrofono | None = None,
+    ) -> None:
         self._cola: queue.Queue[ElementoCola] = queue.Queue()
         self._al_error = al_error
+        self._mezclador = mezclador
         self._lock = threading.Lock()
         self._reproduciendo = False
         self._hilo = threading.Thread(target=self._bucle, daemon=True)
@@ -54,10 +72,62 @@ class ColaMensajes:
                 self._cola.task_done()
             except queue.Empty:
                 break
+        if self._mezclador is not None:
+            self._mezclador.detener_tts()
         try:
             detener_reproduccion()
         except ErrorReproduccion:
             pass
+
+    def _reproducir_elemento(self, elemento: ElementoCola) -> None:
+        if self._mezclador is not None and self._mezclador.esta_activo():
+            _EVENTO_DETENER.clear()
+            hilo_monitor: threading.Thread | None = None
+            errores: list[Exception] = []
+            if (
+                elemento.monitor_id is not None
+                and elemento.monitor_id != elemento.salida_id
+            ):
+                audio_sd = _obtener_sd()
+                datos_mon = aplicar_volumen(
+                    elemento.audio.muestras, volumen=elemento.volumen
+                )
+
+                def _mon() -> None:
+                    try:
+                        _reproducir_en_stream(
+                            audio_sd,
+                            datos_mon,
+                            elemento.audio.frecuencia,
+                            elemento.monitor_id,
+                            _EVENTO_DETENER,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        errores.append(exc)
+
+                hilo_monitor = threading.Thread(target=_mon, daemon=True)
+                hilo_monitor.start()
+
+            self._mezclador.reproducir_tts(
+                elemento.audio.muestras,
+                elemento.audio.frecuencia,
+                volumen=elemento.volumen,
+                evento_detener=_EVENTO_DETENER,
+            )
+            if hilo_monitor is not None:
+                hilo_monitor.join()
+            if errores:
+                raise errores[0]
+            return
+
+        reproducir_pcm(
+            elemento.audio.muestras,
+            frecuencia=elemento.audio.frecuencia,
+            dispositivo=elemento.salida_id,
+            bloquear=True,
+            volumen=elemento.volumen,
+            dispositivo_monitor=elemento.monitor_id,
+        )
 
     def _bucle(self) -> None:
         while True:
@@ -65,14 +135,7 @@ class ColaMensajes:
             with self._lock:
                 self._reproduciendo = True
             try:
-                reproducir_pcm(
-                    elemento.audio.muestras,
-                    frecuencia=elemento.audio.frecuencia,
-                    dispositivo=elemento.salida_id,
-                    bloquear=True,
-                    volumen=elemento.volumen,
-                    dispositivo_monitor=elemento.monitor_id,
-                )
+                self._reproducir_elemento(elemento)
             except Exception as exc:  # noqa: BLE001
                 if self._al_error is not None:
                     self._al_error(exc)

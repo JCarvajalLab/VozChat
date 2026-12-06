@@ -189,7 +189,7 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
         "VozChat — Habla por VB-Cable",
         url,
         width=960,
-        height=720,
+        height=750,
         resizable=False,
         on_top=estado.siempre_visible,
     )
@@ -248,6 +248,7 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
         webview.start()
     finally:
         atajo.detener()
+        estado.mezclador.detener()
         detener_worker_rvc()
         servidor.should_exit = True
         servidor.force_exit = True

@@ -420,7 +420,7 @@ input:focus-visible {
 .controls-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 9px 12px;
+  gap: 8px 12px;
 }
 
 .control-wide {
@@ -584,6 +584,16 @@ input[type="range"]:disabled {
 .btn-ghost:hover {
   color: var(--text);
   border-color: #4b5563;
+}
+
+.btn-mute-activo {
+  background: rgba(248, 113, 113, 0.2);
+  color: #fecaca;
+  border: 1px solid rgba(248, 113, 113, 0.55);
+}
+
+.btn-mute-activo:hover {
+  background: rgba(248, 113, 113, 0.32);
 }
 
 /* History */

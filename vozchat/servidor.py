@@ -28,10 +28,13 @@ from pydantic import BaseModel, Field
 
 from vozchat.audio.dispositivos import (
     buscar_vb_cable,
+    listar_dispositivos_entrada,
     listar_dispositivos_salida,
     refrescar_dispositivos_audio,
 )
+from vozchat.audio.mezclador import MezcladorMicrofono
 from vozchat.audio.reproductor import (
+    ErrorReproduccion,
     calcular_nivel_audio,
 )
 from vozchat.cache import CacheAudio
@@ -89,6 +92,8 @@ class EstadoServidor:
     volumen: float = 1.0
     salida_id: int | None = None
     monitor_id: int | None = None
+    microfono_id: int | None = None
+    microfono_silenciado: bool = False
     modelo_rvc: str | None = None
     pitch_rvc: int = 0
     rvc_index_rate: float = 0.75
@@ -118,6 +123,7 @@ class EstadoServidor:
     frases_rapidas: list[str] = field(init=False)
     limitador: LimitadorTasa = field(init=False)
     cache: CacheAudio = field(init=False)
+    mezclador: MezcladorMicrofono = field(init=False)
     cola: ColaMensajes = field(init=False)
 
     def __post_init__(self) -> None:
@@ -129,8 +135,10 @@ class EstadoServidor:
             directorio=self.cache_dir,
         )
         self.frases_rapidas = cargar_frases_rapidas(self.frases_path)
+        self.mezclador = MezcladorMicrofono()
         self.cola = ColaMensajes(
-            al_error=lambda exc: print(f"[VozChat audio] {exc}", flush=True)
+            al_error=lambda exc: print(f"[VozChat audio] {exc}", flush=True),
+            mezclador=self.mezclador,
         )
         if self.salida_id is None:
             try:
@@ -155,6 +163,9 @@ class SolicitudConfig(BaseModel):
     salida_id: int | None = None
     monitor_id: int | None = None
     desactivar_monitor: bool = False
+    microfono_id: int | None = None
+    desactivar_microfono: bool = False
+    microfono_silenciado: bool | None = None
     usar_cable_input: bool = False
     siempre_visible: bool | None = None
     modelo_rvc: str | None = None
@@ -217,7 +228,11 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
     @app.get("/api/estado", dependencies=[Depends(verificar_token)])
     async def obtener_estado(revisar_tts: bool = False) -> dict[str, object]:
-        if revisar_tts and not estado_actual.cola.esta_reproduciendo():
+        if (
+            revisar_tts
+            and not estado_actual.cola.esta_reproduciendo()
+            and not estado_actual.mezclador.esta_activo()
+        ):
             refrescar_dispositivos_audio()
         try:
             dispositivos = listar_dispositivos_salida(
@@ -225,6 +240,11 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             )
         except Exception:  # noqa: BLE001
             dispositivos = []
+
+        try:
+            microfonos = listar_dispositivos_entrada(solo_principales=True)
+        except Exception:  # noqa: BLE001
+            microfonos = []
 
         cable_detectado = next((d for d in dispositivos if d.es_vb_cable), None)
         if estado_actual.salida_id is None and cable_detectado is not None:
@@ -235,6 +255,16 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             estado_actual.salida_id = (
                 cable_detectado.indice if cable_detectado is not None else None
             )
+
+        micro_activo = next(
+            (m for m in microfonos if m.indice == estado_actual.microfono_id), None
+        )
+        if estado_actual.microfono_id is not None and (
+            micro_activo is None or estado_actual.salida_id is None
+        ):
+            estado_actual.mezclador.detener()
+            estado_actual.microfono_id = None
+            micro_activo = None
 
         if revisar_tts or estado_actual.voces_cache is None:
             tts_ok = await verificar_edge_tts_async()
@@ -250,6 +280,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             dispositivos=dispositivos,
             piper_ok=piper_ok,
             rvc_info=rvc_info,
+            microfono_nombre=micro_activo.nombre if micro_activo else None,
+            microfono_silenciado=estado_actual.microfono_silenciado,
         )
 
         return {
@@ -259,6 +291,9 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "volumen": estado_actual.volumen,
                 "salida_id": estado_actual.salida_id,
                 "monitor_id": estado_actual.monitor_id,
+                "microfono_id": estado_actual.microfono_id,
+                "microfono_silenciado": estado_actual.microfono_silenciado,
+                "mezclador_activo": estado_actual.mezclador.esta_activo(),
                 "modelo_rvc": estado_actual.modelo_rvc,
                 "pitch_rvc": estado_actual.pitch_rvc,
                 "rvc_index_rate": estado_actual.rvc_index_rate,
@@ -285,6 +320,17 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                     "es_predeterminado": d.es_predeterminado,
                 }
                 for d in dispositivos
+            ],
+            "microfonos": [
+                {
+                    "indice": m.indice,
+                    "nombre": m.nombre,
+                    "canales_entrada": m.canales_entrada,
+                    "es_vb_cable": m.es_vb_cable,
+                    "es_virtual": m.es_virtual,
+                    "es_predeterminado": m.es_predeterminado,
+                }
+                for m in microfonos
             ],
             "diagnostico": diagnostico,
             "historial": list(estado_actual.historial),
@@ -500,6 +546,40 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         elif body.monitor_id is not None:
             estado_actual.monitor_id = body.monitor_id
 
+        if body.desactivar_microfono:
+            estado_actual.mezclador.detener()
+            estado_actual.microfono_id = None
+        elif body.microfono_id is not None:
+            if estado_actual.salida_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Instala o selecciona VB-Cable (CABLE Input) antes de activar el micrófono.",
+                )
+            try:
+                estado_actual.mezclador.iniciar(body.microfono_id, estado_actual.salida_id)
+            except ErrorReproduccion as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+                ) from exc
+            estado_actual.microfono_id = body.microfono_id
+        elif (
+            (body.usar_cable_input or body.salida_id is not None)
+            and estado_actual.microfono_id is not None
+            and estado_actual.salida_id is not None
+        ):
+            try:
+                estado_actual.mezclador.iniciar(
+                    estado_actual.microfono_id, estado_actual.salida_id
+                )
+            except ErrorReproduccion:
+                estado_actual.mezclador.detener()
+                estado_actual.microfono_id = None
+
+        if body.microfono_silenciado is not None:
+            estado_actual.microfono_silenciado = estado_actual.mezclador.establecer_silencio(
+                body.microfono_silenciado
+            )
+
         if body.siempre_visible is not None:
             estado_actual.siempre_visible = body.siempre_visible
             if estado_actual.on_top_callback is not None:
@@ -543,6 +623,9 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "volumen": estado_actual.volumen,
                 "salida_id": estado_actual.salida_id,
                 "monitor_id": estado_actual.monitor_id,
+                "microfono_id": estado_actual.microfono_id,
+                "microfono_silenciado": estado_actual.microfono_silenciado,
+                "mezclador_activo": estado_actual.mezclador.esta_activo(),
                 "modelo_rvc": estado_actual.modelo_rvc,
                 "pitch_rvc": estado_actual.pitch_rvc,
                 "rvc_index_rate": estado_actual.rvc_index_rate,

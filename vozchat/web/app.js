@@ -15,6 +15,8 @@
   const rangeVolumen = document.getElementById("range-volumen");
   const valVolumen = document.getElementById("val-volumen");
   const selectMonitor = document.getElementById("select-monitor");
+  const selectMicrofono = document.getElementById("select-microfono");
+  const btnSilenciarMicro = document.getElementById("btn-silenciar-micro");
   const selectRvc = document.getElementById("select-rvc");
   const btnAbrirVoces = document.getElementById("btn-abrir-voces");
   const btnRecargarVoces = document.getElementById("btn-recargar-voces");
@@ -66,6 +68,7 @@
   let maxCaracteres = 500;
   let frasesRapidas = [];
   let editandoFrases = false;
+  let microSilenciadoActual = false;
   let timerOrtografia = null;
   let reqOrtografiaId = 0;
 
@@ -388,6 +391,35 @@
     }
   }
 
+  function renderMicrofono(microfonos, microfonoId, silenciado) {
+    selectMicrofono.innerHTML = "";
+    const optOff = document.createElement("option");
+    optOff.value = "";
+    optOff.textContent = "Desactivado (solo texto)";
+    selectMicrofono.appendChild(optOff);
+
+    for (const dev of microfonos || []) {
+      if (dev.es_vb_cable || dev.es_virtual) continue;
+      const opt = document.createElement("option");
+      opt.value = String(dev.indice);
+      opt.textContent = dev.es_predeterminado
+        ? `${dev.nombre} (Principal de Windows)`
+        : dev.nombre;
+      if (microfonoId !== null && microfonoId !== undefined && dev.indice === microfonoId) {
+        opt.selected = true;
+      }
+      selectMicrofono.appendChild(opt);
+    }
+
+    microSilenciadoActual = Boolean(silenciado);
+    const activo = microfonoId !== null && microfonoId !== undefined;
+    btnSilenciarMicro.disabled = !activo;
+    btnSilenciarMicro.textContent = microSilenciadoActual
+      ? "Micro silenciado"
+      : "Silenciar micro";
+    btnSilenciarMicro.classList.toggle("btn-mute-activo", activo && microSilenciadoActual);
+  }
+
   function renderRvc(rvcInfo, config) {
     const modeloActivo = config.modelo_rvc;
     const pitchActivo = config.pitch_rvc;
@@ -580,6 +612,11 @@
     }
 
     renderMonitor(data.dispositivos, data.config.monitor_id);
+    renderMicrofono(
+      data.microfonos,
+      data.config.microfono_id,
+      data.config.microfono_silenciado
+    );
     renderRvc(data.rvc, data.config);
     renderDiagnostico(data.diagnostico);
     renderHistorial(data.historial);
@@ -697,6 +734,34 @@
       ),
     });
     await cargarEstado(false);
+  });
+
+  selectMicrofono.addEventListener("change", async () => {
+    const val = selectMicrofono.value;
+    try {
+      await api("/api/config", {
+        method: "POST",
+        body: JSON.stringify(
+          val === "" ? { desactivar_microfono: true } : { microfono_id: Number(val) }
+        ),
+      });
+      await cargarEstado(false);
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+      await cargarEstado(false);
+    }
+  });
+
+  btnSilenciarMicro.addEventListener("click", async () => {
+    try {
+      await api("/api/config", {
+        method: "POST",
+        body: JSON.stringify({ microfono_silenciado: !microSilenciadoActual }),
+      });
+      await cargarEstado(false);
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
   });
 
   selectRvc.addEventListener("change", async () => {
