@@ -336,6 +336,14 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             "historial": list(estado_actual.historial),
         }
 
+    @app.get("/api/microfono/nivel", dependencies=[Depends(verificar_token)])
+    async def obtener_nivel_microfono() -> dict[str, object]:
+        return {
+            "activo": estado_actual.mezclador.esta_activo(),
+            "silenciado": estado_actual.microfono_silenciado,
+            "nivel": estado_actual.mezclador.nivel_microfono(),
+        }
+
     @app.get("/api/voces", dependencies=[Depends(verificar_token)])
     async def obtener_voces() -> dict[str, object]:
         if estado_actual.voces_cache is None:

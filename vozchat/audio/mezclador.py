@@ -16,7 +16,7 @@ from vozchat.audio.reproductor import (
     aplicar_volumen,
 )
 
-_BLOQUE_FRAMES = 1024
+_BLOQUE_FRAMES = 512
 _VACIO_ESTEREO = np.zeros((0, 2), dtype=np.float32)
 
 
@@ -44,8 +44,9 @@ class MezcladorMicrofono:
         self._salida_id: int | None = None
         self._frecuencia_salida = 48000
         self._frecuencia_entrada = 48000
-        self._cola_mic: deque[np.ndarray] = deque(maxlen=6)
+        self._cola_mic: deque[np.ndarray] = deque(maxlen=2)
         self._mic_residual: np.ndarray = _VACIO_ESTEREO
+        self._nivel_mic = 0.0
         self._tts_audio: np.ndarray | None = None
         self._tts_pos = 0
         self._tts_evento: threading.Event | None = None
@@ -59,10 +60,17 @@ class MezcladorMicrofono:
         """Indica si el micrófono físico está silenciado (el TTS sigue saliendo)."""
         return self._silenciado
 
+    def nivel_microfono(self) -> float:
+        """Devuelve el nivel instantáneo (0.0 a 1.0) del micrófono físico."""
+        if not self.esta_activo() or self._silenciado:
+            return 0.0
+        return round(self._nivel_mic, 3)
+
     def establecer_silencio(self, silenciado: bool) -> bool:
         """Silencia o reactiva el micrófono físico sin cortar el TTS."""
         self._silenciado = bool(silenciado)
         if self._silenciado:
+            self._nivel_mic = 0.0
             with self._mic_lock:
                 self._cola_mic.clear()
                 self._mic_residual = _VACIO_ESTEREO
@@ -76,9 +84,13 @@ class MezcladorMicrofono:
         _status: Any,
     ) -> None:
         if self._silenciado or indata is None or len(indata) == 0:
+            self._nivel_mic = 0.0
             return
         datos = np.asarray(indata, dtype=np.float32)
         mono = datos[:, 0] if datos.ndim > 1 else datos
+        rms = float(np.sqrt(np.mean(np.square(mono))))
+        pico = float(np.max(np.abs(mono)))
+        self._nivel_mic = min(1.0, max(rms * 4.5, pico * 0.9))
         estereo = _preparar_estereo(mono)
         if self._frecuencia_entrada != self._frecuencia_salida:
             estereo = _remuestrear(estereo, self._frecuencia_entrada, self._frecuencia_salida)
@@ -173,6 +185,7 @@ class MezcladorMicrofono:
                     channels=2,
                     dtype="float32",
                     blocksize=_BLOQUE_FRAMES,
+                    latency="low",
                     callback=self._callback_salida,
                 )
                 try:
@@ -182,6 +195,7 @@ class MezcladorMicrofono:
                         channels=1,
                         dtype="float32",
                         blocksize=_BLOQUE_FRAMES,
+                        latency="low",
                         callback=self._callback_entrada,
                     )
                 except error_portaudio:
@@ -192,6 +206,7 @@ class MezcladorMicrofono:
                         channels=1,
                         dtype="float32",
                         blocksize=_BLOQUE_FRAMES,
+                        latency="low",
                         callback=self._callback_entrada,
                     )
 
@@ -217,6 +232,7 @@ class MezcladorMicrofono:
 
     def _detener_sin_lock(self) -> None:
         self._activo = False
+        self._nivel_mic = 0.0
         self._microfono_id = None
         self._salida_id = None
         for attr in ("_stream_in", "_stream_out"):

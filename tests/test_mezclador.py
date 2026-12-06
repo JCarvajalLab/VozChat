@@ -38,11 +38,13 @@ def test_listar_dispositivos_entrada_filtra_vb_cable_y_wrappers(monkeypatch):
 
 def test_mezclador_mezcla_microfono_y_tts_y_respeta_silencio():
     mezclador = MezcladorMicrofono()
+    mezclador._activo = True
     mezclador._frecuencia_salida = 48000
     mezclador._frecuencia_entrada = 48000
 
-    # Sin silenciar: suma micrófono (0.2) + TTS (0.3) -> 0.5
+    # Sin silenciar: suma micrófono (0.2) + TTS (0.3) -> 0.5 y reporta nivel > 0
     mezclador._callback_entrada(np.full((4, 1), 0.2, dtype=np.float32), 4, None, None)
+    assert mezclador.nivel_microfono() > 0.5
     mezclador._tts_audio = np.full((4, 2), 0.3, dtype=np.float32)
     mezclador._tts_pos = 0
 
@@ -50,8 +52,9 @@ def test_mezclador_mezcla_microfono_y_tts_y_respeta_silencio():
     mezclador.mezclar_bloque(salida, 4)
     assert np.allclose(salida, 0.5, atol=1e-5)
 
-    # Al silenciar el micrófono: corta la entrada a 0 pero el TTS (0.3) sigue saliendo
+    # Al silenciar el micrófono: corta entrada y nivel a 0, pero el TTS (0.3) sigue saliendo
     assert mezclador.establecer_silencio(True) is True
+    assert mezclador.nivel_microfono() == 0.0
     mezclador._callback_entrada(np.full((4, 1), 0.2, dtype=np.float32), 4, None, None)
     mezclador._tts_audio = np.full((4, 2), 0.3, dtype=np.float32)
     mezclador._tts_pos = 0
@@ -106,6 +109,12 @@ def test_endpoints_config_y_estado_con_mezclador(monkeypatch, tmp_path):
     assert act.status_code == 200
     assert act.json()["config"]["microfono_id"] == 5
     assert act.json()["config"]["mezclador_activo"] is True
+
+    assert client.get("/api/microfono/nivel").status_code == 401
+    estado.mezclador._nivel_mic = 0.72
+    nivel_resp = client.get("/api/microfono/nivel", headers=headers)
+    assert nivel_resp.status_code == 200
+    assert nivel_resp.json() == {"activo": True, "silenciado": False, "nivel": 0.72}
 
     mute = client.post(
         "/api/config", json={"microfono_silenciado": True}, headers=headers

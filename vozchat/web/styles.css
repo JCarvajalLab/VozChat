@@ -470,9 +470,48 @@ input:focus-visible {
 
 .audio-bottom-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   gap: 8px 12px;
   align-items: end;
+}
+
+.mic-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.mic-meter-track {
+  flex: 1;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.mic-meter-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--verde);
+  transition: width 70ms linear, background-color 120ms ease;
+}
+
+.mic-meter-fill.nivel-alto {
+  background: var(--amarillo);
+}
+
+.mic-meter-fill.nivel-pico {
+  background: var(--rojo);
+}
+
+.mic-meter-texto {
+  min-width: 68px;
+  text-align: right;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .control-group {
