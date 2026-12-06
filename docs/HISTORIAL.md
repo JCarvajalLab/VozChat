@@ -7,25 +7,25 @@
 
 ## 1. Estado actual
 
-- **Versión actual:** `v0.5.0` lista para liberación a producción (`develop` → `main` + tag `v0.5.0`).
-- **Repositorio:** `JCarvajalLab/VozChat` (público, licencia MIT).
+- **Versión actual:** `v1.0.0` (mezclador en vivo de micrófono real + TTS/RVC) lista en `feature/v1.0-mezclador-micro` para PR hacia `develop` y liberación a `main`.
+- **Repositorio:** `JCarvajalLab/VozChat` (público, licencia MIT, releases publicados hasta `v0.5.2`).
 - **Ramas activas:**
-  - `main` (protegida).
-  - `develop` (protegida, contiene Iteración 0 a `v0.5`).
-  - `docs/v0.5.0-arquitectura-y-release` (diagrama de arquitectura `stack-diagram` en `README.md` + cierre `0.5.0` en `CHANGELOG.md`).
+  - `main` (producción, contiene hasta `v0.5.2`).
+  - `develop` (integración, contiene hasta `v0.5.2`).
+  - `feature/v1.0-mezclador-micro` (mezclador Micrófono + TTS, altímetro en vivo y pruebas).
 - **Qué funciona hoy:**
-  - **Ejecutable portable `dist/VozChat.exe`** (~48 MB, compilado con PyInstaller en modo ventana sin consola), verificado en vivo.
-  - **Rutas portables (`vozchat/rutas.py`):** `voces/` (creada automáticamente al iniciar), `cache/` y `.venv-rvc/` viven junto a `VozChat.exe`.
-  - **Instalación y RVC opcional:** botones para descargar/instalar `.venv-rvc` con barra de progreso y desinstalar desde el Panel de estado, botón de descarga de VB-Cable, worker GPU persistente (`RMVPE` / `Harvest` / `PM`, `rms_mix_rate=0.25`), emparejamiento mejorado `.pth` ↔ `.index` y autodetección de parámetros (con toggle **Editar manual**).
-  - **Escritura y diagnóstico:** barra de sugerencias ortográficas offline con el diccionario nativo de Windows (`vozchat/ortografia.py`, clic individual o **Corregir todo**), historial que recarga la frase en la caja, botones simplificados (**Abrir** y **↻**) y feedback visual en **Revisar de nuevo**.
-  - **Scripts y guía:** `iniciar.bat`, `instalar_rvc.bat`, `scripts/compilar_exe.ps1`, `VozChat.spec` y `docs/INSTALACION.md`.
-  - **Suite completa:** 53/53 pruebas automatizadas (`pytest`) en verde y `pip-audit` sin vulnerabilidades.
+  - **Puente mezclador Micrófono + TTS (`vozchat/audio/mezclador.py`):** captura micrófono físico (`listar_dispositivos_entrada`) y lo mezcla en vivo con TTS/RVC hacia `CABLE Input` (`_BLOQUE_FRAMES = 1024`, `_LATENCIA_STREAM = 0.06`, cola acotada a ~120 ms), con botón **Silenciar micro**, medidor en vivo (`GET /api/microfono/nivel`) y monitoreo sin eco.
+  - **Ejecutable portable `dist/VozChat.exe`** (~48 MB, compilado con PyInstaller en modo ventana sin consola `960x750`).
+  - **Rutas portables (`vozchat/rutas.py`):** `voces/` (creada automáticamente al iniciar), `cache/` y `.venv-rvc/` (~5.85 GB) viven junto a `VozChat.exe`.
+  - **Instalación y RVC opcional:** botones para descargar/instalar `.venv-rvc` con barra de progreso y desinstalar desde el Panel de estado, detección en vivo de VB-Cable/audífonos en *Revisar de nuevo*, worker GPU persistente (`RMVPE` / `Harvest` / `PM`, `rms_mix_rate=0.25`), emparejamiento mejorado `.pth` ↔ `.index` y autodetección de parámetros (con toggle **Editar manual**).
+  - **Escritura, accesibilidad y diagnóstico:** barra de sugerencias ortográficas offline (`vozchat/ortografia.py`), historial que recarga la frase en la caja, botones **Abrir** y **↻**, README bilingüe (`README.md` + `README.es.md`) destacando accesibilidad/apoyo al habla.
+  - **Suite completa:** 56/56 pruebas automatizadas (`pytest`) en verde y `pip-audit` sin vulnerabilidades.
 
 ---
 
 ## 2. Arquitectura y decisiones clave vigentes
 
-- **Objetivo:** Escribir texto en una ventana local (`960x720` fijo sin scroll externo) y que se reproduzca por **VB-Cable** (`CABLE Input` → `CABLE Output`).
+- **Objetivo:** Escribir texto en una ventana local (`960x750` fijo sin scroll externo) o hablar por tu micrófono físico mezclado y que salga por **VB-Cable** (`CABLE Input` → `CABLE Output`).
 - **Portabilidad y RVC opcional:** El `.exe` base pesa ~48 MB (Edge TTS + Piper). RVC no se incluye dentro del `.exe` (~4.5 GB); si el usuario quiere voces personalizadas, usa el instalador integrado / `instalar_rvc.bat` que instala `.venv-rvc/` dentro de la misma carpeta de VozChat.
 - **Ortografía nativa:** `vozchat/ortografia.py` consulta `ISpellCheckerFactory` de Windows vía `ctypes` (0 dependencias externas) para mostrar sugerencias clicables en español.
 - **Cola + Caché + Seguridad:** Caché SHA-256 en `cache/`, cola FIFO, FastAPI solo en `127.0.0.1` con token por sesión, `gitleaks` y `pip-audit` en CI.
@@ -35,16 +35,22 @@
 ## 3. Próximo a realizar
 
 - **Revisión humana (Deo):**
-  - Probar `dist\VozChat.exe` directamente con doble clic.
-  - Revisar y mergear el PR de `feature/v0.5-instalacion-facil` → `develop` y luego abrir/aprobar el PR de release `develop` → `main` (`v0.5.0` / `v1.0.0`).
+  - Revisar y mergear el PR de `feature/v1.0-mezclador-micro` → `develop` y luego `develop` → `main` para liberar `v1.0.0` (con `dist\VozChat.exe`).
 - **Hoja de ruta `v1.x` / futuras mejoras:**
-  1. Mezclar micrófono real + voz TTS hacia VB-Cable (con botón para silenciar micrófono real).
-  2. Evaluar motor Zero-Shot TTS local (`Fish Speech` / `XTTS-v2`) para clonar entonación/pausas con un clip de referencia de 5–15 s.
+  1. Evaluar motor Zero-Shot TTS local (`Fish Speech` / `XTTS-v2`) para clonar entonación/pausas con un clip de referencia de 5–15 s.
+  2. Recordar `Tono RVC` por modelo + opción RVC solo CPU (~700–900 MB).
   3. Bot de Discord, más idiomas, modo celular en red local, experimento modo directo (APO).
 
 ---
 
 ## 4. Registro cronológico de cambios
+
+### [2026-12-05] Iteración v1.0 — Mezclador de micrófono + TTS hacia VB-Cable
+- **Qué se hizo:**
+  - Se creó `vozchat/audio/mezclador.py` (`MezcladorMicrofono`) y `listar_dispositivos_entrada` en `vozchat/audio/dispositivos.py`.
+  - Integrado en `cola.py`, `diagnostico.py`, `servidor.py` (`GET /api/microfono/nivel`), `__main__.py` (`960x750`) y UI (`select-microfono`, `btn-silenciar-micro`, altímetro de nivel en vivo y retirada de `Velocidad`).
+  - Validación final: 56/56 `pytest`, `pip-audit` limpio, prueba real en vivo aprobada por Deo y `dist/VozChat.exe` compilado (~48.2 MB).
+- **Retrospectiva:** Un `blocksize=512` con `latency="low"` y `maxlen=2` causaba microcortes en DirectSound/MME; estabilizar a `1024` frames + `latency=0.06` y tope de ~120 ms dejó el audio continuo y sin retraso perceptible.
 
 ### [2026-12-05] Cierre de v0.5 — Calidad RVC, ortografía nativa y UX
 - **Qué se hizo:**

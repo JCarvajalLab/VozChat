@@ -5,6 +5,18 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-05
+
+### Added
+- **v1.0 — Mezclador de micrófono + TTS (`vozchat/audio/mezclador.py`, `vozchat/audio/dispositivos.py`):**
+  - Captura en vivo del micrófono físico (`listar_dispositivos_entrada`, ocultando `CABLE Output` y wrappers de sistema para evitar bucles) mezclada hacia `CABLE Input` junto con el audio TTS/RVC, manteniendo **Escucharme (audífonos)** solo para el TTS sin eco.
+  - Botón **Silenciar micro / Micro silenciado** en la interfaz para cortar únicamente el micrófono físico dejando pasar el TTS/RVC por VB-Cable.
+  - Medidor visual en tiempo real (**altímetro** verde → amarillo → rojo `¡Alto!`) debajo del selector de micrófono mediante `GET /api/microfono/nivel`.
+  - Fila **Puente de micrófono** en el Panel de estado (`vozchat/diagnostico.py`).
+
+### Changed
+- Buffer del mezclador estabilizado (`_BLOQUE_FRAMES = 1024`, `_LATENCIA_STREAM = 0.06`, cola acotada a ~120 ms) y eliminación del control de **Velocidad** en la UI (`960x750`), con 56 pruebas automatizadas en verde y `pip-audit` limpio.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added
