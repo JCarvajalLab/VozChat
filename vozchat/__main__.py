@@ -23,6 +23,7 @@ from vozchat.rutas import directorio_datos
 from vozchat.servidor import EstadoServidor, crear_app
 from vozchat.tts.edge import ErrorTTS, listar_voces_espanol, sintetizar_pcm
 from vozchat.tts.rvc import detener_worker_rvc
+from vozchat.tts.xtts import detener_worker_xtts
 
 FRASE_PRUEBA = "Hola, esto es VozChat"
 
@@ -250,6 +251,7 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
         atajo.detener()
         estado.mezclador.detener()
         detener_worker_rvc()
+        detener_worker_xtts()
         servidor.should_exit = True
         servidor.force_exit = True
         if getattr(sys, "frozen", False):

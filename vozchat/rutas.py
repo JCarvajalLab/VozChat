@@ -48,6 +48,16 @@ def carpeta_rvc() -> Path:
     return directorio_datos() / ".venv-rvc"
 
 
+def carpeta_xtts() -> Path:
+    """Ruta del entorno aislado experimental de XTTS-v2 (.venv-xtts)."""
+    return directorio_datos() / ".venv-xtts"
+
+
 def ruta_worker_rvc() -> Path:
     """Ruta del script worker de RVC accesible tanto en código fuente como en .exe."""
     return directorio_recursos() / "vozchat" / "tts" / "_rvc_worker.py"
+
+
+def ruta_worker_xtts() -> Path:
+    """Ruta del script worker de XTTS-v2 accesible tanto en código fuente como en .exe."""
+    return directorio_recursos() / "vozchat" / "tts" / "_xtts_worker.py"

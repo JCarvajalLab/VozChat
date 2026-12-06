@@ -462,27 +462,49 @@
     }, 80);
   }
 
-  function renderRvc(rvcInfo, config) {
+  function renderRvc(rvcInfo, config, xttsInfo) {
     const modeloActivo = config.modelo_rvc;
+    const xttsActivo = config.voz_xtts;
     const pitchActivo = config.pitch_rvc;
     selectRvc.innerHTML = "";
     const optOff = document.createElement("option");
     optOff.value = "";
     const modelos = (rvcInfo && rvcInfo.modelos) || [];
+    const vocesXtts = (xttsInfo && xttsInfo.voces) || [];
     optOff.textContent =
-      modelos.length === 0
+      modelos.length === 0 && vocesXtts.length === 0
         ? "Desactivada (sin modelos en voces/)"
         : "Desactivada (voz base)";
     selectRvc.appendChild(optOff);
 
-    for (const m of modelos) {
-      const opt = document.createElement("option");
-      opt.value = m.nombre;
-      opt.textContent = m.tiene_index ? `${m.nombre} (.pth + .index)` : `${m.nombre} (.pth)`;
-      if (modeloActivo && m.nombre === modeloActivo) {
-        opt.selected = true;
+    if (modelos.length > 0) {
+      const grpRvc = document.createElement("optgroup");
+      grpRvc.label = "RVC (voz base + .pth)";
+      for (const m of modelos) {
+        const opt = document.createElement("option");
+        opt.value = `rvc:${m.nombre}`;
+        opt.textContent = m.tiene_index ? `${m.nombre} (.pth + .index)` : `${m.nombre} (.pth)`;
+        if (modeloActivo && !xttsActivo && m.nombre === modeloActivo) {
+          opt.selected = true;
+        }
+        grpRvc.appendChild(opt);
       }
-      selectRvc.appendChild(opt);
+      selectRvc.appendChild(grpRvc);
+    }
+
+    if (vocesXtts.length > 0) {
+      const grpXtts = document.createElement("optgroup");
+      grpXtts.label = "Zero-Shot XTTS-v2 (clip .wav/.mp3)";
+      for (const x of vocesXtts) {
+        const opt = document.createElement("option");
+        opt.value = `xtts:${x.nombre}`;
+        opt.textContent = `${x.nombre} (Zero-Shot)`;
+        if (xttsActivo && x.nombre === xttsActivo) {
+          opt.selected = true;
+        }
+        grpXtts.appendChild(opt);
+      }
+      selectRvc.appendChild(grpXtts);
     }
 
     const pitch = Number(pitchActivo || 0);
@@ -508,10 +530,10 @@
     rangeRvcIndex.disabled = !rvcManual;
     rangeRvcProtect.disabled = !rvcManual;
 
-    const rvcActivo = Boolean(modeloActivo);
-    selectVoz.disabled = rvcActivo;
-    selectVoz.title = rvcActivo
-      ? "Desactivado mientras usas una voz personalizada RVC"
+    const personalizadaActiva = Boolean(modeloActivo || xttsActivo);
+    selectVoz.disabled = personalizadaActiva;
+    selectVoz.title = personalizadaActiva
+      ? "Desactivado mientras usas una voz personalizada"
       : "";
 
     const backendRvcOk = Boolean(rvcInfo && rvcInfo.backend_disponible);
@@ -657,7 +679,7 @@
       data.config.microfono_id,
       data.config.microfono_silenciado
     );
-    renderRvc(data.rvc, data.config);
+    renderRvc(data.rvc, data.config, data.xtts);
     renderDiagnostico(data.diagnostico);
     renderHistorial(data.historial);
     if (selectVoz.options.length === 0) {
@@ -796,11 +818,15 @@
 
   selectRvc.addEventListener("change", async () => {
     const val = selectRvc.value;
+    let payload = { desactivar_rvc: true, desactivar_xtts: true };
+    if (val.startsWith("rvc:")) {
+      payload = { modelo_rvc: val.slice(4), desactivar_xtts: true };
+    } else if (val.startsWith("xtts:")) {
+      payload = { voz_xtts: val.slice(5), desactivar_rvc: true };
+    }
     await api("/api/config", {
       method: "POST",
-      body: JSON.stringify(
-        val === "" ? { desactivar_rvc: true } : { modelo_rvc: val }
-      ),
+      body: JSON.stringify(payload),
     });
     await cargarEstado(false);
   });

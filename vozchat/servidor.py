@@ -67,6 +67,7 @@ from vozchat.tts.rvc import (
     estado_rvc,
     parametros_recomendados_rvc,
 )
+from vozchat.tts.xtts import estado_xtts, sintetizar_xtts
 
 WEB_DIR = carpeta_web()
 RAIZ_DIR = directorio_datos()
@@ -95,6 +96,7 @@ class EstadoServidor:
     microfono_id: int | None = None
     microfono_silenciado: bool = False
     modelo_rvc: str | None = None
+    voz_xtts: str | None = None
     pitch_rvc: int = 0
     rvc_index_rate: float = 0.75
     rvc_protect: float = 0.33
@@ -170,6 +172,8 @@ class SolicitudConfig(BaseModel):
     siempre_visible: bool | None = None
     modelo_rvc: str | None = None
     desactivar_rvc: bool = False
+    voz_xtts: str | None = None
+    desactivar_xtts: bool = False
     pitch_rvc: int | None = Field(default=None, ge=-12, le=12)
     rvc_index_rate: float | None = Field(default=None, ge=0.0, le=1.0)
     rvc_protect: float | None = Field(default=None, ge=0.0, le=0.5)
@@ -273,6 +277,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
         piper_ok = piper_disponible([estado_actual.voces_dir, RAIZ_DIR / "modelos_piper"])
         rvc_info = estado_rvc(estado_actual.voces_dir)
+        xtts_info = estado_xtts(estado_actual.voces_dir)
         diagnostico = ejecutar_diagnostico(
             dispositivo_salida_id=estado_actual.salida_id,
             dispositivo_monitor_id=estado_actual.monitor_id,
@@ -295,6 +300,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "microfono_silenciado": estado_actual.microfono_silenciado,
                 "mezclador_activo": estado_actual.mezclador.esta_activo(),
                 "modelo_rvc": estado_actual.modelo_rvc,
+                "voz_xtts": estado_actual.voz_xtts,
                 "pitch_rvc": estado_actual.pitch_rvc,
                 "rvc_index_rate": estado_actual.rvc_index_rate,
                 "rvc_protect": estado_actual.rvc_protect,
@@ -305,6 +311,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "max_text_length": estado_actual.config.max_text_length,
             },
             "rvc": rvc_info,
+            "xtts": xtts_info,
             "cola": {
                 "pendientes": estado_actual.cola.pendientes(),
                 "reproduciendo": estado_actual.cola.esta_reproduciendo(),
@@ -361,6 +368,30 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         voz: str,
         velocidad: float,
     ) -> tuple[AudioGenerado, str, bool]:
+        voz_xtts = estado_actual.voz_xtts
+        if voz_xtts:
+            clave_xtts = estado_actual.cache.construir_clave(
+                f"xtts:{voz_xtts}", "es", velocidad, texto_limpio
+            )
+            xtts_cache = estado_actual.cache.obtener(clave_xtts)
+            if xtts_cache is not None:
+                return xtts_cache, "xtts", True
+            try:
+                audio_xtts = await to_thread.run_sync(
+                    sintetizar_xtts,
+                    texto_limpio,
+                    voz_xtts,
+                    estado_actual.voces_dir,
+                    "es",
+                )
+            except ErrorTTS as exc_xtts:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=str(exc_xtts),
+                ) from exc_xtts
+            estado_actual.cache.guardar(clave_xtts, audio_xtts)
+            return audio_xtts, "xtts", False
+
         modelo_rvc = estado_actual.modelo_rvc
         pitch_rvc = estado_actual.pitch_rvc
         rvc_index_rate = estado_actual.rvc_index_rate
@@ -480,6 +511,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
         if motor == "rvc" and estado_actual.modelo_rvc:
             etiqueta_voz = f"RVC: {estado_actual.modelo_rvc}"
+        elif motor == "xtts" and estado_actual.voz_xtts:
+            etiqueta_voz = f"XTTS: {estado_actual.voz_xtts}"
         elif motor == "edge":
             etiqueta_voz = voz
         else:
@@ -603,8 +636,17 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             estado_actual.modelo_rvc = None
         elif body.modelo_rvc is not None:
             estado_actual.modelo_rvc = body.modelo_rvc.strip() or None
+            if estado_actual.modelo_rvc:
+                estado_actual.voz_xtts = None
             if estado_actual.modelo_rvc and not estado_actual.rvc_manual:
                 _aplicar_recomendados_rvc(estado_actual.modelo_rvc)
+
+        if body.desactivar_xtts:
+            estado_actual.voz_xtts = None
+        elif body.voz_xtts is not None:
+            estado_actual.voz_xtts = body.voz_xtts.strip() or None
+            if estado_actual.voz_xtts:
+                estado_actual.modelo_rvc = None
 
         if body.rvc_manual is False and estado_actual.modelo_rvc:
             _aplicar_recomendados_rvc(estado_actual.modelo_rvc)
@@ -635,6 +677,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "microfono_silenciado": estado_actual.microfono_silenciado,
                 "mezclador_activo": estado_actual.mezclador.esta_activo(),
                 "modelo_rvc": estado_actual.modelo_rvc,
+                "voz_xtts": estado_actual.voz_xtts,
                 "pitch_rvc": estado_actual.pitch_rvc,
                 "rvc_index_rate": estado_actual.rvc_index_rate,
                 "rvc_protect": estado_actual.rvc_protect,
