@@ -147,17 +147,34 @@
               </div>
             </div>
 
+            <div class="control-group control-wide">
+              <label for="select-microfono">Mi micrófono (mezcla hacia VB-Cable)</label>
+              <div class="rvc-row">
+                <select id="select-microfono">
+                  <option value="">Desactivado (solo texto)</option>
+                </select>
+                <button
+                  id="btn-silenciar-micro"
+                  class="btn btn-secondary btn-xs"
+                  type="button"
+                  title="Silencia solo tu micrófono real dejando salir lo que escribes"
+                  disabled
+                >Silenciar micro</button>
+              </div>
+              <div id="mic-meter-wrap" class="mic-meter-row hidden" aria-label="Nivel de micrófono en vivo">
+                <div class="mic-meter-track">
+                  <div id="mic-meter-fill" class="mic-meter-fill"></div>
+                </div>
+                <span id="mic-meter-texto" class="mic-meter-texto">0%</span>
+              </div>
+            </div>
+
             <div class="audio-bottom-grid control-wide">
               <div class="control-group">
                 <label for="select-monitor">Escucharme (audífonos)</label>
                 <select id="select-monitor">
                   <option value="">Desactivado</option>
                 </select>
-              </div>
-
-              <div class="control-group">
-                <label for="range-velocidad">Velocidad <strong id="val-velocidad">1.0x</strong></label>
-                <input id="range-velocidad" type="range" min="0.5" max="2.0" step="0.05" value="1.0">
               </div>
 
               <div class="control-group">
