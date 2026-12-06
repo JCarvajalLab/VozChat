@@ -6,8 +6,8 @@
 [![CI](https://github.com/JCarvajalLab/VozChat/actions/workflows/ci.yml/badge.svg)](https://github.com/JCarvajalLab/VozChat/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/badge/Release-v0.5.0-6366f1.svg)](https://github.com/JCarvajalLab/VozChat/releases)
 
-**Type text in a lightweight local window and speak through the VB-Cable virtual microphone.**  
-Built for Discord, games, and voice calls when you can't or prefer not to use your physical mic. 100% free, local, and open source.
+**Type text in a lightweight local window and speak through the VB-Cable virtual microphone or your PC speakers.**  
+Built for Discord, games, voice calls, and **everyday accessibility** — helping people who are mute, have speech difficulties, or are temporarily unable to speak communicate naturally. 100% free, local, and open source.
 
 > **Current release:** [`v0.5.0`](https://github.com/JCarvajalLab/VozChat/releases/tag/v0.5.0) — See [`docs/INSTALACION.md`](docs/INSTALACION.md) for the step-by-step setup guide, or check [`docs/HISTORIAL.md`](docs/HISTORIAL.md), [`CHANGELOG.md`](CHANGELOG.md), and [`docs/PLAN.md`](docs/PLAN.md).
 
@@ -74,7 +74,7 @@ VozChat separates the base app from custom voice conversion (RVC) so it stays li
 - **Global hotkey:** `Ctrl+Shift+Space` focuses VozChat from any game/app, and **Pin (Fijar)** keeps it always on top.
 - **Native spellchecker:** offline Spanish suggestion bar (`Windows ISpellChecker`) with one-click fixes or **Fix all**.
 - **Quick phrases & history:** editable quick-phrase chips and clickable history that replays the phrase and loads it back into the input box for editing.
-- **Status panel:** green/yellow/red diagnostics for VB-Cable, monitor headphones, Edge TTS, Piper, and RVC, plus a sound test with an RMS level meter.
+- **Everyday accessibility & AAC:** Use the lightweight base app (~46 MB, no GPU or RVC required) as a free speech aid for mute users, aphonia, or speech difficulties — both in calls (`VB-Cable`) and in person through your PC speakers (**Monitor**).
 
 ---
 

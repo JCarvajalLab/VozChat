@@ -81,6 +81,16 @@ def test_diagnostico_muestra_fila_rvc_opcional():
     assert fila_rvc["estado"] == "amarillo"
     assert "opcional" in fila_rvc["mensaje"]
 
+    res_listo = ejecutar_diagnostico(
+        dispositivo_salida_id=None,
+        dispositivo_monitor_id=None,
+        edge_tts_ok=True,
+        dispositivos=[],
+        rvc_info={"backend_disponible": True, "gpu_disponible": True, "modelos": []},
+    )
+    fila_listo = next(i for i in res_listo["items"] if i["id"] == "rvc")
+    assert fila_listo["estado"] == "info"
+
 
 def test_servidor_configura_y_usa_rvc_con_cache(monkeypatch, tmp_path):
     client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
