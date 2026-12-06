@@ -16,7 +16,8 @@ from vozchat.audio.reproductor import (
     aplicar_volumen,
 )
 
-_BLOQUE_FRAMES = 512
+_BLOQUE_FRAMES = 1024
+_LATENCIA_STREAM = 0.06
 _VACIO_ESTEREO = np.zeros((0, 2), dtype=np.float32)
 
 
@@ -44,7 +45,7 @@ class MezcladorMicrofono:
         self._salida_id: int | None = None
         self._frecuencia_salida = 48000
         self._frecuencia_entrada = 48000
-        self._cola_mic: deque[np.ndarray] = deque(maxlen=2)
+        self._cola_mic: deque[np.ndarray] = deque(maxlen=12)
         self._mic_residual: np.ndarray = _VACIO_ESTEREO
         self._nivel_mic = 0.0
         self._tts_audio: np.ndarray | None = None
@@ -95,8 +96,13 @@ class MezcladorMicrofono:
         if self._frecuencia_entrada != self._frecuencia_salida:
             estereo = _remuestrear(estereo, self._frecuencia_entrada, self._frecuencia_salida)
         if len(estereo) > 0:
+            max_frames = max(_BLOQUE_FRAMES * 2, int(self._frecuencia_salida * 0.12))
             with self._mic_lock:
                 self._cola_mic.append(estereo)
+                total = sum(len(c) for c in self._cola_mic) + len(self._mic_residual)
+                while total > max_frames and len(self._cola_mic) > 1:
+                    descartado = self._cola_mic.popleft()
+                    total -= len(descartado)
 
     def _extraer_trozo_mic(self, frames: int) -> np.ndarray | None:
         with self._mic_lock:
@@ -185,7 +191,7 @@ class MezcladorMicrofono:
                     channels=2,
                     dtype="float32",
                     blocksize=_BLOQUE_FRAMES,
-                    latency="low",
+                    latency=_LATENCIA_STREAM,
                     callback=self._callback_salida,
                 )
                 try:
@@ -195,7 +201,7 @@ class MezcladorMicrofono:
                         channels=1,
                         dtype="float32",
                         blocksize=_BLOQUE_FRAMES,
-                        latency="low",
+                        latency=_LATENCIA_STREAM,
                         callback=self._callback_entrada,
                     )
                 except error_portaudio:
@@ -206,7 +212,7 @@ class MezcladorMicrofono:
                         channels=1,
                         dtype="float32",
                         blocksize=_BLOQUE_FRAMES,
-                        latency="low",
+                        latency=_LATENCIA_STREAM,
                         callback=self._callback_entrada,
                     )
 
