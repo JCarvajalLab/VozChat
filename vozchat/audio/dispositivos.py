@@ -24,6 +24,20 @@ def _obtener_sd() -> Any:
     return sd
 
 
+def refrescar_dispositivos_audio() -> None:
+    """Reinicia PortAudio para detectar dispositivos instalados o conectados en vivo."""
+    if sd is None:
+        return
+    try:
+        terminate = getattr(sd, "_terminate", None)
+        initialize = getattr(sd, "_initialize", None)
+        if callable(terminate) and callable(initialize):
+            terminate()
+            initialize()
+    except Exception:  # noqa: BLE001
+        pass
+
+
 class VBCableNoEncontradoError(RuntimeError):
     """Se lanza cuando no se detecta el dispositivo CABLE Input de VB-Cable."""
 

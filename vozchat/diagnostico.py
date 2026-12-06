@@ -181,7 +181,7 @@ def ejecutar_diagnostico(
             ItemDiagnostico(
                 id="rvc",
                 titulo="Voces personalizadas (RVC)",
-                estado="amarillo",
+                estado="info",
                 mensaje=f"RVC instalado en {rvc_ruta}; agrega un .pth en voces/.",
                 accion="desinstalar_rvc",
             )

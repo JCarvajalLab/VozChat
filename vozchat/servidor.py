@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from vozchat.audio.dispositivos import (
     buscar_vb_cable,
     listar_dispositivos_salida,
+    refrescar_dispositivos_audio,
 )
 from vozchat.audio.reproductor import (
     calcular_nivel_audio,
@@ -216,12 +217,24 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
     @app.get("/api/estado", dependencies=[Depends(verificar_token)])
     async def obtener_estado(revisar_tts: bool = False) -> dict[str, object]:
+        if revisar_tts and not estado_actual.cola.esta_reproduciendo():
+            refrescar_dispositivos_audio()
         try:
             dispositivos = listar_dispositivos_salida(
                 estado_actual.config.cable_keyword, solo_principales=True
             )
         except Exception:  # noqa: BLE001
             dispositivos = []
+
+        cable_detectado = next((d for d in dispositivos if d.es_vb_cable), None)
+        if estado_actual.salida_id is None and cable_detectado is not None:
+            estado_actual.salida_id = cable_detectado.indice
+        elif estado_actual.salida_id is not None and not any(
+            d.indice == estado_actual.salida_id for d in dispositivos
+        ):
+            estado_actual.salida_id = (
+                cable_detectado.indice if cable_detectado is not None else None
+            )
 
         if revisar_tts or estado_actual.voces_cache is None:
             tts_ok = await verificar_edge_tts_async()
