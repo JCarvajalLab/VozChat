@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import io
+import hashlib
 import os
 import re
 import secrets
@@ -10,15 +10,13 @@ import shutil
 import subprocess
 import sys
 import threading
-import urllib.request
 import webbrowser
-import zipfile
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from anyio import to_thread
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
@@ -28,10 +26,13 @@ from pydantic import BaseModel, Field
 
 from vozchat.audio.dispositivos import (
     buscar_vb_cable,
+    listar_dispositivos_entrada,
     listar_dispositivos_salida,
     refrescar_dispositivos_audio,
 )
+from vozchat.audio.mezclador import MezcladorMicrofono
 from vozchat.audio.reproductor import (
+    ErrorReproduccion,
     calcular_nivel_audio,
 )
 from vozchat.cache import CacheAudio
@@ -42,7 +43,7 @@ from vozchat.frases import cargar_frases_rapidas, guardar_frases_rapidas
 from vozchat.ortografia import sugerir_correcciones
 from vozchat.rutas import (
     carpeta_cache,
-    carpeta_rvc,
+    carpeta_qwen,
     carpeta_voces,
     carpeta_web,
     directorio_datos,
@@ -57,18 +58,19 @@ from vozchat.tts.edge import (
     verificar_edge_tts_async,
 )
 from vozchat.tts.piper import piper_disponible, sintetizar_piper_pcm
-from vozchat.tts.rvc import (
-    buscar_modelos_rvc,
-    convertir_con_rvc,
-    detener_worker_rvc,
-    estado_rvc,
-    parametros_recomendados_rvc,
+from vozchat.tts.qwen import (
+    buscar_voces_qwen,
+    detener_worker_qwen,
+    estado_qwen,
+    guardar_texto_referencia_qwen,
+    leer_texto_referencia_qwen,
+    sintetizar_qwen,
 )
 
 WEB_DIR = carpeta_web()
 RAIZ_DIR = directorio_datos()
 FRASE_PRUEBA = "Hola, esto es VozChat"
-_EXTENSIONES_VOZ = {".pth", ".index", ".onnx", ".json"}
+_EXTENSIONES_VOZ = {".wav", ".mp3", ".txt", ".onnx", ".json"}
 _MAX_BYTES_VOZ = 500 * 1024 * 1024
 _NOMBRE_ARCHIVO_RE = re.compile(r"[^A-Za-z0-9._-]")
 _SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
@@ -89,23 +91,21 @@ class EstadoServidor:
     volumen: float = 1.0
     salida_id: int | None = None
     monitor_id: int | None = None
-    modelo_rvc: str | None = None
-    pitch_rvc: int = 0
-    rvc_index_rate: float = 0.75
-    rvc_protect: float = 0.33
-    rvc_modo: str = "rmvpe"
-    rvc_manual: bool = False
+    microfono_id: int | None = None
+    microfono_silenciado: bool = False
+    modo_motor: str = "tts"
+    voz_qwen: str | None = None
     siempre_visible: bool = False
     atajo_activo: bool = False
     cache_dir: Path | None = field(default_factory=carpeta_cache)
     frases_path: Path = field(default_factory=lambda: carpeta_cache() / "frases_rapidas.json")
     voces_dir: Path = field(default_factory=carpeta_voces)
-    rvc_dir: Path = field(default_factory=carpeta_rvc)
+    qwen_dir: Path = field(default_factory=carpeta_qwen)
     on_top_callback: Callable[[bool], None] | None = None
-    elegir_ruta_rvc_callback: Callable[[], str | None] | None = None
+    elegir_ruta_qwen_callback: Callable[[], str | None] | None = None
     elegir_carpeta_voz_callback: Callable[[], str | None] | None = None
     elegir_archivos_voz_callback: Callable[[], list[str]] | None = None
-    rvc_progreso: dict[str, object] = field(
+    qwen_progreso: dict[str, object] = field(
         default_factory=lambda: {
             "activo": False,
             "porcentaje": 0,
@@ -118,6 +118,7 @@ class EstadoServidor:
     frases_rapidas: list[str] = field(init=False)
     limitador: LimitadorTasa = field(init=False)
     cache: CacheAudio = field(init=False)
+    mezclador: MezcladorMicrofono = field(init=False)
     cola: ColaMensajes = field(init=False)
 
     def __post_init__(self) -> None:
@@ -129,8 +130,10 @@ class EstadoServidor:
             directorio=self.cache_dir,
         )
         self.frases_rapidas = cargar_frases_rapidas(self.frases_path)
+        self.mezclador = MezcladorMicrofono()
         self.cola = ColaMensajes(
-            al_error=lambda exc: print(f"[VozChat audio] {exc}", flush=True)
+            al_error=lambda exc: print(f"[VozChat audio] {exc}", flush=True),
+            mezclador=self.mezclador,
         )
         if self.salida_id is None:
             try:
@@ -155,19 +158,26 @@ class SolicitudConfig(BaseModel):
     salida_id: int | None = None
     monitor_id: int | None = None
     desactivar_monitor: bool = False
+    microfono_id: int | None = None
+    desactivar_microfono: bool = False
+    microfono_silenciado: bool | None = None
     usar_cable_input: bool = False
     siempre_visible: bool | None = None
-    modelo_rvc: str | None = None
-    desactivar_rvc: bool = False
-    pitch_rvc: int | None = Field(default=None, ge=-12, le=12)
-    rvc_index_rate: float | None = Field(default=None, ge=0.0, le=1.0)
-    rvc_protect: float | None = Field(default=None, ge=0.0, le=0.5)
-    rvc_modo: str | None = None
-    rvc_manual: bool | None = None
+    voz_qwen: str | None = None
+    desactivar_qwen: bool = False
 
 
 class SolicitudFrases(BaseModel):
     frases: list[str] = Field(..., max_length=20)
+
+
+class SolicitudModoMotor(BaseModel):
+    modo: Literal["tts", "qwen"]
+
+
+class SolicitudTextoQwen(BaseModel):
+    nombre_voz: str = Field(..., min_length=1, max_length=200)
+    ref_text: str = Field(default="", max_length=1500)
 
 
 class SolicitudOrtografia(BaseModel):
@@ -182,18 +192,6 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
     if WEB_DIR.exists():
         app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
-
-    def _aplicar_recomendados_rvc(nombre_modelo: str | None) -> None:
-        if not nombre_modelo:
-            return
-        modelos = buscar_modelos_rvc(estado_actual.voces_dir)
-        modelo = next((m for m in modelos if m.nombre == nombre_modelo), None)
-        if modelo is None:
-            return
-        rec = parametros_recomendados_rvc(modelo)
-        estado_actual.rvc_index_rate = float(rec["rvc_index_rate"])
-        estado_actual.rvc_protect = float(rec["rvc_protect"])
-        estado_actual.rvc_modo = str(rec["rvc_modo"])
 
     def verificar_token(
         x_vozchat_token: Annotated[str | None, Header(alias="X-VozChat-Token")] = None,
@@ -217,7 +215,11 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
     @app.get("/api/estado", dependencies=[Depends(verificar_token)])
     async def obtener_estado(revisar_tts: bool = False) -> dict[str, object]:
-        if revisar_tts and not estado_actual.cola.esta_reproduciendo():
+        if (
+            revisar_tts
+            and not estado_actual.cola.esta_reproduciendo()
+            and not estado_actual.mezclador.esta_activo()
+        ):
             refrescar_dispositivos_audio()
         try:
             dispositivos = listar_dispositivos_salida(
@@ -225,6 +227,11 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             )
         except Exception:  # noqa: BLE001
             dispositivos = []
+
+        try:
+            microfonos = listar_dispositivos_entrada(solo_principales=True)
+        except Exception:  # noqa: BLE001
+            microfonos = []
 
         cable_detectado = next((d for d in dispositivos if d.es_vb_cable), None)
         if estado_actual.salida_id is None and cable_detectado is not None:
@@ -236,20 +243,32 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 cable_detectado.indice if cable_detectado is not None else None
             )
 
+        micro_activo = next(
+            (m for m in microfonos if m.indice == estado_actual.microfono_id), None
+        )
+        if estado_actual.microfono_id is not None and (
+            micro_activo is None or estado_actual.salida_id is None
+        ):
+            estado_actual.mezclador.detener()
+            estado_actual.microfono_id = None
+            micro_activo = None
+
         if revisar_tts or estado_actual.voces_cache is None:
             tts_ok = await verificar_edge_tts_async()
         else:
             tts_ok = True
 
         piper_ok = piper_disponible([estado_actual.voces_dir, RAIZ_DIR / "modelos_piper"])
-        rvc_info = estado_rvc(estado_actual.voces_dir)
+        qwen_info = estado_qwen(estado_actual.voces_dir)
         diagnostico = ejecutar_diagnostico(
             dispositivo_salida_id=estado_actual.salida_id,
             dispositivo_monitor_id=estado_actual.monitor_id,
             edge_tts_ok=tts_ok,
             dispositivos=dispositivos,
             piper_ok=piper_ok,
-            rvc_info=rvc_info,
+            qwen_info=qwen_info,
+            microfono_nombre=micro_activo.nombre if micro_activo else None,
+            microfono_silenciado=estado_actual.microfono_silenciado,
         )
 
         return {
@@ -259,17 +278,16 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "volumen": estado_actual.volumen,
                 "salida_id": estado_actual.salida_id,
                 "monitor_id": estado_actual.monitor_id,
-                "modelo_rvc": estado_actual.modelo_rvc,
-                "pitch_rvc": estado_actual.pitch_rvc,
-                "rvc_index_rate": estado_actual.rvc_index_rate,
-                "rvc_protect": estado_actual.rvc_protect,
-                "rvc_modo": estado_actual.rvc_modo,
-                "rvc_manual": estado_actual.rvc_manual,
+                "microfono_id": estado_actual.microfono_id,
+                "microfono_silenciado": estado_actual.microfono_silenciado,
+                "mezclador_activo": estado_actual.mezclador.esta_activo(),
+                "modo_motor": estado_actual.modo_motor,
+                "voz_qwen": estado_actual.voz_qwen,
                 "siempre_visible": estado_actual.siempre_visible,
                 "atajo_activo": estado_actual.atajo_activo,
                 "max_text_length": estado_actual.config.max_text_length,
             },
-            "rvc": rvc_info,
+            "qwen": qwen_info,
             "cola": {
                 "pendientes": estado_actual.cola.pendientes(),
                 "reproduciendo": estado_actual.cola.esta_reproduciendo(),
@@ -286,8 +304,27 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 }
                 for d in dispositivos
             ],
+            "microfonos": [
+                {
+                    "indice": m.indice,
+                    "nombre": m.nombre,
+                    "canales_entrada": m.canales_entrada,
+                    "es_vb_cable": m.es_vb_cable,
+                    "es_virtual": m.es_virtual,
+                    "es_predeterminado": m.es_predeterminado,
+                }
+                for m in microfonos
+            ],
             "diagnostico": diagnostico,
             "historial": list(estado_actual.historial),
+        }
+
+    @app.get("/api/microfono/nivel", dependencies=[Depends(verificar_token)])
+    async def obtener_nivel_microfono() -> dict[str, object]:
+        return {
+            "activo": estado_actual.mezclador.esta_activo(),
+            "silenciado": estado_actual.microfono_silenciado,
+            "nivel": estado_actual.mezclador.nivel_microfono(),
         }
 
     @app.get("/api/voces", dependencies=[Depends(verificar_token)])
@@ -307,25 +344,35 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         voz: str,
         velocidad: float,
     ) -> tuple[AudioGenerado, str, bool]:
-        modelo_rvc = estado_actual.modelo_rvc
-        pitch_rvc = estado_actual.pitch_rvc
-        rvc_index_rate = estado_actual.rvc_index_rate
-        rvc_protect = estado_actual.rvc_protect
-        rvc_modo = estado_actual.rvc_modo
-
-        if modelo_rvc:
-            clave_rvc = estado_actual.cache.construir_clave(
-                (
-                    f"rvc:{modelo_rvc}:{pitch_rvc}"
-                    f":{rvc_index_rate:.2f}:{rvc_protect:.2f}:{rvc_modo}"
-                ),
-                voz,
-                velocidad,
-                texto_limpio,
+        voz_qwen = estado_actual.voz_qwen
+        if voz_qwen:
+            voz_item = next(
+                (v for v in buscar_voces_qwen(estado_actual.voces_dir) if v.nombre == voz_qwen),
+                None,
             )
-            rvc_cache = estado_actual.cache.obtener(clave_rvc)
-            if rvc_cache is not None:
-                return rvc_cache, "rvc", True
+            ref_txt = leer_texto_referencia_qwen(voz_item.ruta_audio) if voz_item else ""
+            hash_ref = hashlib.sha256(ref_txt.encode("utf-8")).hexdigest()[:8]
+            clave_qwen = estado_actual.cache.construir_clave(
+                f"qwen:{voz_qwen}:{hash_ref}", "es", velocidad, texto_limpio
+            )
+            qwen_cache = estado_actual.cache.obtener(clave_qwen)
+            if qwen_cache is not None:
+                return qwen_cache, "qwen", True
+            try:
+                audio_qwen = await to_thread.run_sync(
+                    sintetizar_qwen,
+                    texto_limpio,
+                    voz_qwen,
+                    estado_actual.voces_dir,
+                    "Spanish",
+                )
+            except ErrorTTS as exc_qwen:
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=str(exc_qwen),
+                ) from exc_qwen
+            estado_actual.cache.guardar(clave_qwen, audio_qwen)
+            return audio_qwen, "qwen", False
 
         clave_edge = estado_actual.cache.construir_clave("edge", voz, velocidad, texto_limpio)
         audio_base = estado_actual.cache.obtener(clave_edge)
@@ -357,27 +404,6 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                         status_code=status.HTTP_502_BAD_GATEWAY,
                         detail=str(exc_edge),
                     ) from exc_edge
-
-        if modelo_rvc:
-            try:
-                audio_rvc = await to_thread.run_sync(
-                    convertir_con_rvc,
-                    audio_base,
-                    modelo_rvc,
-                    pitch_rvc,
-                    estado_actual.voces_dir,
-                    rvc_index_rate,
-                    rvc_protect,
-                    rvc_modo,
-                )
-            except ErrorTTS as exc_rvc:
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=str(exc_rvc),
-                ) from exc_rvc
-            assert clave_rvc is not None
-            estado_actual.cache.guardar(clave_rvc, audio_rvc)
-            return audio_rvc, "rvc", False
 
         return audio_base, motor, desde_cache
 
@@ -416,6 +442,12 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 detail="Demasiados mensajes seguidos. Espera un segundo.",
             )
 
+        if estado_actual.modo_motor == "qwen" and not estado_actual.voz_qwen:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Seleccione la voz clonada.",
+            )
+
         voz = body.voz or estado_actual.voz
         velocidad = body.velocidad if body.velocidad is not None else estado_actual.velocidad
         volumen = body.volumen if body.volumen is not None else estado_actual.volumen
@@ -424,8 +456,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             texto_limpio, voz, velocidad, volumen
         )
 
-        if motor == "rvc" and estado_actual.modelo_rvc:
-            etiqueta_voz = f"RVC: {estado_actual.modelo_rvc}"
+        if motor == "qwen" and estado_actual.voz_qwen:
+            etiqueta_voz = f"Qwen3: {estado_actual.voz_qwen}"
         elif motor == "edge":
             etiqueta_voz = voz
         else:
@@ -500,6 +532,40 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         elif body.monitor_id is not None:
             estado_actual.monitor_id = body.monitor_id
 
+        if body.desactivar_microfono:
+            estado_actual.mezclador.detener()
+            estado_actual.microfono_id = None
+        elif body.microfono_id is not None:
+            if estado_actual.salida_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Instala o selecciona VB-Cable (CABLE Input) antes de activar el micrófono.",
+                )
+            try:
+                estado_actual.mezclador.iniciar(body.microfono_id, estado_actual.salida_id)
+            except ErrorReproduccion as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+                ) from exc
+            estado_actual.microfono_id = body.microfono_id
+        elif (
+            (body.usar_cable_input or body.salida_id is not None)
+            and estado_actual.microfono_id is not None
+            and estado_actual.salida_id is not None
+        ):
+            try:
+                estado_actual.mezclador.iniciar(
+                    estado_actual.microfono_id, estado_actual.salida_id
+                )
+            except ErrorReproduccion:
+                estado_actual.mezclador.detener()
+                estado_actual.microfono_id = None
+
+        if body.microfono_silenciado is not None:
+            estado_actual.microfono_silenciado = estado_actual.mezclador.establecer_silencio(
+                body.microfono_silenciado
+            )
+
         if body.siempre_visible is not None:
             estado_actual.siempre_visible = body.siempre_visible
             if estado_actual.on_top_callback is not None:
@@ -508,32 +574,13 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 except Exception:  # noqa: BLE001
                     pass
 
-        if body.rvc_manual is not None:
-            estado_actual.rvc_manual = body.rvc_manual
-
-        if body.desactivar_rvc:
-            estado_actual.modelo_rvc = None
-        elif body.modelo_rvc is not None:
-            estado_actual.modelo_rvc = body.modelo_rvc.strip() or None
-            if estado_actual.modelo_rvc and not estado_actual.rvc_manual:
-                _aplicar_recomendados_rvc(estado_actual.modelo_rvc)
-
-        if body.rvc_manual is False and estado_actual.modelo_rvc:
-            _aplicar_recomendados_rvc(estado_actual.modelo_rvc)
-
-        if body.pitch_rvc is not None:
-            estado_actual.pitch_rvc = body.pitch_rvc
-        if body.rvc_index_rate is not None:
-            estado_actual.rvc_index_rate = body.rvc_index_rate
-        if body.rvc_protect is not None:
-            estado_actual.rvc_protect = body.rvc_protect
-        if body.rvc_modo is not None:
-            if body.rvc_modo not in {"rmvpe", "harvest", "pm"}:
-                raise HTTPException(
-                    status_code=400,
-                    detail="Modo RVC inválido (usa 'rmvpe', 'harvest' o 'pm').",
-                )
-            estado_actual.rvc_modo = body.rvc_modo
+        if body.desactivar_qwen:
+            estado_actual.voz_qwen = None
+            detener_worker_qwen()
+        elif body.voz_qwen is not None:
+            estado_actual.voz_qwen = body.voz_qwen.strip() or None
+            if estado_actual.voz_qwen:
+                estado_actual.modo_motor = "qwen"
 
         return {
             "ok": True,
@@ -543,14 +590,44 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "volumen": estado_actual.volumen,
                 "salida_id": estado_actual.salida_id,
                 "monitor_id": estado_actual.monitor_id,
-                "modelo_rvc": estado_actual.modelo_rvc,
-                "pitch_rvc": estado_actual.pitch_rvc,
-                "rvc_index_rate": estado_actual.rvc_index_rate,
-                "rvc_protect": estado_actual.rvc_protect,
-                "rvc_modo": estado_actual.rvc_modo,
-                "rvc_manual": estado_actual.rvc_manual,
+                "microfono_id": estado_actual.microfono_id,
+                "microfono_silenciado": estado_actual.microfono_silenciado,
+                "mezclador_activo": estado_actual.mezclador.esta_activo(),
+                "modo_motor": estado_actual.modo_motor,
+                "voz_qwen": estado_actual.voz_qwen,
                 "siempre_visible": estado_actual.siempre_visible,
             },
+        }
+
+    @app.post("/api/motor/modo", dependencies=[Depends(verificar_token)])
+    async def api_cambiar_modo_motor(body: SolicitudModoMotor) -> dict[str, object]:
+        """Activa una pestaña de motor y libera de memoria los motores inactivos."""
+        estado_actual.modo_motor = body.modo
+        if body.modo != "qwen":
+            estado_actual.voz_qwen = None
+            detener_worker_qwen()
+
+        return {
+            "ok": True,
+            "modo": body.modo,
+            "voz_qwen": estado_actual.voz_qwen,
+        }
+
+    @app.post("/api/qwen/ref-text", dependencies=[Depends(verificar_token)])
+    async def api_guardar_ref_text_qwen(body: SolicitudTextoQwen) -> dict[str, object]:
+        """Guarda o limpia el texto de referencia (.txt) de un clip para modo ICL."""
+        try:
+            guardar_texto_referencia_qwen(
+                body.nombre_voz.strip(),
+                body.ref_text,
+                estado_actual.voces_dir,
+            )
+        except ErrorTTS as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {
+            "ok": True,
+            "nombre_voz": body.nombre_voz.strip(),
+            "ref_text": body.ref_text.strip(),
         }
 
     @app.get("/api/frases", dependencies=[Depends(verificar_token)])
@@ -634,7 +711,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             "ok": True,
             "archivo": nombre_limpio,
             "bytes": total,
-            "rvc": estado_rvc(estado_actual.voces_dir),
+            "qwen": estado_qwen(estado_actual.voces_dir),
         }
 
     @app.post("/api/voces/abrir-carpeta", dependencies=[Depends(verificar_token)])
@@ -678,7 +755,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         if not archivos_validos:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="La carpeta no contiene archivos .pth, .index, .onnx o .json.",
+                detail="La carpeta no contiene archivos .wav, .mp3, .txt, .onnx o .json.",
             )
 
         destino_dir.mkdir(parents=True, exist_ok=True)
@@ -693,7 +770,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             "ok": True,
             "carpeta": nombre_carpeta,
             "archivos": copiados,
-            "rvc": estado_rvc(estado_actual.voces_dir),
+            "qwen": estado_qwen(estado_actual.voces_dir),
         }
 
     @app.post("/api/voces/importar-archivos", dependencies=[Depends(verificar_token)])
@@ -727,46 +804,46 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         if not copiados:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="No se seleccionaron archivos válidos (.pth, .index, .onnx o .json).",
+                detail="No se seleccionaron archivos válidos (.wav, .mp3, .txt, .onnx o .json).",
             )
 
         return {
             "ok": True,
             "archivos": copiados,
-            "rvc": estado_rvc(estado_actual.voces_dir),
+            "qwen": estado_qwen(estado_actual.voces_dir),
         }
 
-    @app.get("/api/rvc/descargar-instalador", dependencies=[Depends(verificar_token)])
-    async def api_descargar_instalador_rvc() -> Response:
-        bat_path = directorio_recursos() / "instalar_rvc.bat"
+    @app.get("/api/qwen/descargar-instalador", dependencies=[Depends(verificar_token)])
+    async def api_descargar_instalador_qwen() -> Response:
+        bat_path = directorio_recursos() / "instalar_qwen.bat"
         if not bat_path.exists():
-            bat_path = RAIZ_DIR / "instalar_rvc.bat"
+            bat_path = RAIZ_DIR / "instalar_qwen.bat"
         if not bat_path.exists():
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="No se encontró instalar_rvc.bat.",
+                detail="No se encontró instalar_qwen.bat.",
             )
         return Response(
             content=bat_path.read_bytes(),
             media_type="application/octet-stream",
-            headers={"Content-Disposition": 'attachment; filename="instalar_rvc.bat"'},
+            headers={"Content-Disposition": 'attachment; filename="instalar_qwen.bat"'},
         )
 
-    @app.post("/api/rvc/guardar-instalador", dependencies=[Depends(verificar_token)])
-    async def api_guardar_instalador_rvc() -> dict[str, object]:
-        bat_path = directorio_recursos() / "instalar_rvc.bat"
+    @app.post("/api/qwen/guardar-instalador", dependencies=[Depends(verificar_token)])
+    async def api_guardar_instalador_qwen() -> dict[str, object]:
+        bat_path = directorio_recursos() / "instalar_qwen.bat"
         if not bat_path.exists():
-            bat_path = RAIZ_DIR / "instalar_rvc.bat"
+            bat_path = RAIZ_DIR / "instalar_qwen.bat"
         if not bat_path.exists():
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="No se encontró instalar_rvc.bat.",
+                detail="No se encontró instalar_qwen.bat.",
             )
 
-        if estado_actual.elegir_ruta_rvc_callback is None:
+        if estado_actual.elegir_ruta_qwen_callback is None:
             return {"ok": True, "usar_descarga_web": True}
 
-        ruta_str = await to_thread.run_sync(estado_actual.elegir_ruta_rvc_callback)
+        ruta_str = await to_thread.run_sync(estado_actual.elegir_ruta_qwen_callback)
         if not ruta_str:
             return {"ok": False, "cancelado": True}
 
@@ -777,13 +854,13 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         destino.write_bytes(bat_path.read_bytes())
         return {"ok": True, "ruta": str(destino)}
 
-    @app.post("/api/rvc/desinstalar", dependencies=[Depends(verificar_token)])
-    async def api_desinstalar_rvc() -> dict[str, object]:
-        detener_worker_rvc()
-        estado_actual.modelo_rvc = None
-        if estado_actual.rvc_dir.exists():
-            shutil.rmtree(estado_actual.rvc_dir)
-        estado_actual.rvc_progreso = {
+    @app.post("/api/qwen/desinstalar", dependencies=[Depends(verificar_token)])
+    async def api_desinstalar_qwen() -> dict[str, object]:
+        detener_worker_qwen()
+        estado_actual.voz_qwen = None
+        if estado_actual.qwen_dir.exists():
+            shutil.rmtree(estado_actual.qwen_dir)
+        estado_actual.qwen_progreso = {
             "activo": False,
             "porcentaje": 0,
             "mensaje": "",
@@ -791,20 +868,20 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         }
         return {"ok": True}
 
-    def _instalar_rvc_worker() -> None:
-        rvc_dir = estado_actual.rvc_dir
+    def _instalar_qwen_worker() -> None:
+        qwen_dir = estado_actual.qwen_dir
         python_sys = sys.executable if not getattr(sys, "frozen", False) else shutil.which("python")
         if not python_sys:
-            estado_actual.rvc_progreso = {
+            estado_actual.qwen_progreso = {
                 "activo": False,
                 "porcentaje": 0,
                 "mensaje": "",
-                "error": "No se encontró Python 3.11 en el sistema para crear .venv-rvc.",
+                "error": "No se encontró Python 3.11 en el sistema para crear .venv-qwen.",
             }
             return
 
         def _set(pct: int, msg: str) -> None:
-            estado_actual.rvc_progreso = {
+            estado_actual.qwen_progreso = {
                 "activo": True,
                 "porcentaje": pct,
                 "mensaje": msg,
@@ -812,109 +889,101 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             }
 
         try:
-            _set(10, "Creando entorno aislado .venv-rvc...")
+            _set(10, "Creando entorno aislado .venv-qwen...")
             subprocess.run(
-                [python_sys, "-m", "venv", str(rvc_dir)],
+                [python_sys, "-m", "venv", str(qwen_dir)],
                 check=True,
                 creationflags=_SUBPROCESS_FLAGS,
             )
-            py_rvc = str(rvc_dir / "Scripts" / "python.exe")
-            pip_rvc = str(rvc_dir / "Scripts" / "pip.exe")
+            py_qwen = str(qwen_dir / "Scripts" / "python.exe")
+            pip_qwen = str(qwen_dir / "Scripts" / "pip.exe")
 
-            _set(20, "Preparando pip 24.0 en .venv-rvc...")
+            _set(20, "Actualizando pip en .venv-qwen...")
             subprocess.run(
-                [py_rvc, "-m", "pip", "install", "pip==24.0", "-q"],
+                [py_qwen, "-m", "pip", "install", "--upgrade", "pip", "-q"],
                 check=True,
                 creationflags=_SUBPROCESS_FLAGS,
             )
 
-            _set(35, "Descargando e instalando PyTorch CUDA (~2.5 GB)...")
+            _set(35, "Descargando PyTorch CUDA 12.4 (~2.5 GB)...")
             subprocess.run(
                 [
-                    pip_rvc,
+                    pip_qwen,
                     "install",
-                    "torch",
-                    "torchaudio",
-                    "--index-url",
+                    "torch==2.6.0",
+                    "torchaudio==2.6.0",
+                    "--extra-index-url",
                     "https://download.pytorch.org/whl/cu124",
                 ],
                 check=True,
                 creationflags=_SUBPROCESS_FLAGS,
             )
 
-            _set(65, "Instalando rvc-python y dependencias de audio...")
+            _set(70, "Instalando qwen-tts y soundfile...")
             subprocess.run(
-                [pip_rvc, "install", "rvc-python", "--no-deps"],
-                check=True,
-                creationflags=_SUBPROCESS_FLAGS,
-            )
-            subprocess.run(
-                [
-                    pip_rvc,
-                    "install",
-                    "av",
-                    "faiss-cpu==1.7.3",
-                    "ffmpeg-python",
-                    "loguru",
-                    "numpy<=1.23.5",
-                    "omegaconf>=2.3.0",
-                    "hydra-core>=1.3.2",
-                    "praat-parselmouth",
-                    "pyworld",
-                    "soundfile",
-                    "torchcrepe",
-                    "sacrebleu",
-                    "bitarray",
-                ],
+                [pip_qwen, "install", "-U", "qwen-tts", "soundfile"],
                 check=True,
                 creationflags=_SUBPROCESS_FLAGS,
             )
 
-            _set(85, "Descargando y descomprimiendo fairseq...")
-            url_fs = "https://github.com/One-sixth/fairseq/archive/main.zip"
-            with urllib.request.urlopen(url_fs, timeout=60) as resp:  # noqa: S310
-                zip_bytes = resp.read()
-            destino_fs = rvc_dir / "Lib" / "site-packages" / "fairseq"
-            if destino_fs.exists():
-                shutil.rmtree(destino_fs)
-            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-                for miembro in zf.namelist():
-                    if miembro.startswith("fairseq-main/fairseq/") and not miembro.endswith("/"):
-                        rel = miembro[len("fairseq-main/fairseq/") :]
-                        salida = destino_fs / rel
-                        salida.parent.mkdir(parents=True, exist_ok=True)
-                        salida.write_bytes(zf.read(miembro))
+            _set(88, "Intentando instalar FlashAttention 2 (opcional)...")
+            try:
+                res_whl = subprocess.run(
+                    [
+                        py_qwen,
+                        "-c",
+                        (
+                            "from huggingface_hub import hf_hub_download; "
+                            "print(hf_hub_download('lldacing/flash-attention-windows-wheel', "
+                            "'flash_attn-2.7.4+cu124torch2.6.0cxx11abiFALSE-cp311-cp311-win_amd64.whl'))"
+                        ),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                    check=True,
+                    creationflags=_SUBPROCESS_FLAGS,
+                )
+                whl_path = res_whl.stdout.strip().splitlines()[-1]
+                if whl_path:
+                    subprocess.run(
+                        [pip_qwen, "install", whl_path],
+                        check=True,
+                        creationflags=_SUBPROCESS_FLAGS,
+                    )
+            except Exception:  # noqa: BLE001
+                pass
 
-            estado_actual.rvc_progreso = {
+            estado_actual.qwen_progreso = {
                 "activo": False,
                 "porcentaje": 100,
-                "mensaje": "RVC instalado correctamente.",
+                "mensaje": "Qwen3-TTS instalado correctamente.",
                 "error": None,
             }
         except Exception as exc:  # noqa: BLE001
-            estado_actual.rvc_progreso = {
+            estado_actual.qwen_progreso = {
                 "activo": False,
                 "porcentaje": 0,
                 "mensaje": "",
-                "error": f"Error al instalar RVC: {exc}",
+                "error": f"Error al instalar Qwen3-TTS: {exc}",
             }
 
-    @app.post("/api/rvc/instalar", dependencies=[Depends(verificar_token)])
-    async def api_instalar_rvc() -> dict[str, object]:
-        if estado_actual.rvc_progreso.get("activo"):
-            return {"ok": True, "progreso": estado_actual.rvc_progreso}
-        estado_actual.rvc_progreso = {
+    @app.post("/api/qwen/instalar", dependencies=[Depends(verificar_token)])
+    async def api_instalar_qwen() -> dict[str, object]:
+        if estado_actual.qwen_progreso.get("activo"):
+            return {"ok": True, "progreso": estado_actual.qwen_progreso}
+        estado_actual.qwen_progreso = {
             "activo": True,
             "porcentaje": 5,
-            "mensaje": "Iniciando instalación de RVC...",
+            "mensaje": "Iniciando instalación de Qwen3-TTS...",
             "error": None,
         }
-        threading.Thread(target=_instalar_rvc_worker, daemon=True).start()
-        return {"ok": True, "progreso": estado_actual.rvc_progreso}
+        threading.Thread(target=_instalar_qwen_worker, daemon=True).start()
+        return {"ok": True, "progreso": estado_actual.qwen_progreso}
 
-    @app.get("/api/rvc/progreso", dependencies=[Depends(verificar_token)])
-    async def api_progreso_rvc() -> dict[str, object]:
-        return dict(estado_actual.rvc_progreso)
+    @app.get("/api/qwen/progreso", dependencies=[Depends(verificar_token)])
+    async def api_progreso_qwen() -> dict[str, object]:
+        return dict(estado_actual.qwen_progreso)
 
     @app.post("/api/sistema/abrir-vbcable", dependencies=[Depends(verificar_token)])
     async def api_abrir_vbcable() -> dict[str, object]:

@@ -10,23 +10,30 @@
   const btnDetener = document.getElementById("btn-detener");
   const feedback = document.getElementById("feedback-msg");
   const selectVoz = document.getElementById("select-voz");
-  const rangeVelocidad = document.getElementById("range-velocidad");
-  const valVelocidad = document.getElementById("val-velocidad");
   const rangeVolumen = document.getElementById("range-volumen");
   const valVolumen = document.getElementById("val-volumen");
   const selectMonitor = document.getElementById("select-monitor");
-  const selectRvc = document.getElementById("select-rvc");
-  const btnAbrirVoces = document.getElementById("btn-abrir-voces");
-  const btnRecargarVoces = document.getElementById("btn-recargar-voces");
-  const btnInstalarRvc = document.getElementById("btn-instalar-rvc");
-  const rangePitch = document.getElementById("range-pitch");
-  const valPitch = document.getElementById("val-pitch");
-  const selectRvcModo = document.getElementById("select-rvc-modo");
-  const rangeRvcIndex = document.getElementById("range-rvc-index");
-  const valRvcIndex = document.getElementById("val-rvc-index");
-  const rangeRvcProtect = document.getElementById("range-rvc-protect");
-  const valRvcProtect = document.getElementById("val-rvc-protect");
-  const chkRvcManual = document.getElementById("chk-rvc-manual");
+  const selectMicrofono = document.getElementById("select-microfono");
+  const btnSilenciarMicro = document.getElementById("btn-silenciar-micro");
+  const micMeterWrap = document.getElementById("mic-meter-wrap");
+  const micMeterFill = document.getElementById("mic-meter-fill");
+  const micMeterTexto = document.getElementById("mic-meter-texto");
+  const selectQwen = document.getElementById("select-qwen");
+  const qwenRefBloque = document.getElementById("qwen-ref-bloque");
+  const qwenRefSinTxt = document.getElementById("qwen-ref-sin-txt");
+  const btnAgregarQwenTxt = document.getElementById("btn-agregar-qwen-txt");
+  const qwenRefPreview = document.getElementById("qwen-ref-preview");
+  const qwenRefPreviewTexto = document.getElementById("qwen-ref-preview-texto");
+  const btnEditarQwenTxt = document.getElementById("btn-editar-qwen-txt");
+  const qwenRefEditor = document.getElementById("qwen-ref-editor");
+  const inputQwenRefText = document.getElementById("input-qwen-ref-text");
+  const btnGuardarQwenTxt = document.getElementById("btn-guardar-qwen-txt");
+  const btnCancelarQwenTxt = document.getElementById("btn-cancelar-qwen-txt");
+  const btnAbrirVocesQwen = document.getElementById("btn-abrir-voces-qwen");
+  const btnRecargarVocesQwen = document.getElementById("btn-recargar-voces-qwen");
+  const qwenHint = document.getElementById("qwen-hint");
+  const grupoQwenControles = document.getElementById("grupo-qwen-controles");
+  const grupoVozBase = document.getElementById("grupo-voz-base");
   const chkSiempreVisible = document.getElementById("chk-siempre-visible");
   const badgeAtajo = document.getElementById("badge-atajo");
   const listaFrases = document.getElementById("lista-frases");
@@ -46,26 +53,75 @@
   const alertaCriticaTexto = document.getElementById("alerta-critica-texto");
   const btnDescargarVbCableAlerta = document.getElementById("btn-descargar-vbcable-alerta");
   const btnIrDiagnostico = document.getElementById("btn-ir-diagnostico");
-  const tabEscribir = document.getElementById("tab-escribir");
+  const tabTts = document.getElementById("tab-tts");
+  const tabQwen = document.getElementById("tab-qwen");
   const tabEstado = document.getElementById("tab-estado");
   const vistaEscribir = document.getElementById("vista-escribir");
   const estadoPillDot = document.getElementById("estado-pill-dot");
   const estadoPillTexto = document.getElementById("estado-pill-texto");
   const panelEstado = document.getElementById("panel-estado");
 
+  let modoActual = "tts";
+  let vistaActual = "tts";
+  let modoInicialSincronizado = false;
+  let qwenRefTexts = {};
+  let editandoRefQwen = false;
+
   function cambiarVista(vista) {
+    vistaActual = vista;
     const mostrarEstado = vista === "estado";
     vistaEscribir.classList.toggle("hidden", mostrarEstado);
     panelEstado.classList.toggle("hidden", !mostrarEstado);
-    tabEscribir.classList.toggle("active", !mostrarEstado);
-    tabEstado.classList.toggle("active", mostrarEstado);
-    tabEscribir.setAttribute("aria-pressed", String(!mostrarEstado));
-    tabEstado.setAttribute("aria-pressed", String(mostrarEstado));
+
+    if (!mostrarEstado) {
+      grupoVozBase.classList.toggle("hidden", vista === "qwen");
+      grupoQwenControles.classList.toggle("hidden", vista !== "qwen");
+    }
+
+    const tabs = [
+      [tabTts, vista === "tts"],
+      [tabQwen, vista === "qwen"],
+      [tabEstado, mostrarEstado],
+    ];
+    for (const [btn, activo] of tabs) {
+      btn.classList.toggle("active", activo);
+      btn.setAttribute("aria-pressed", String(activo));
+    }
+  }
+
+  async function seleccionarModo(modo) {
+    cambiarVista(modo);
+    if (modo === modoActual) {
+      return;
+    }
+    modoActual = modo;
+    try {
+      await api("/api/motor/modo", {
+        method: "POST",
+        body: JSON.stringify({ modo }),
+      });
+      if (modo === "qwen" && selectQwen.value) {
+        await api("/api/config", {
+          method: "POST",
+          body: JSON.stringify({ voz_qwen: selectQwen.value }),
+        });
+        await cargarEstado(false);
+      }
+      const etiquetas = {
+        tts: "Modo TTS activo (Qwen3 liberado de memoria).",
+        qwen: "Modo Qwen3-TTS activo.",
+      };
+      mostrarFeedback(etiquetas[modo] || "");
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
   }
 
   let maxCaracteres = 500;
   let frasesRapidas = [];
   let editandoFrases = false;
+  let microSilenciadoActual = false;
+  let timerNivelMic = null;
   let timerOrtografia = null;
   let reqOrtografiaId = 0;
 
@@ -330,36 +386,36 @@
           }
         });
         li.appendChild(btn);
-      } else if (item.accion === "descargar_rvc_bat") {
+      } else if (item.accion === "descargar_qwen_bat") {
         const filaBtns = document.createElement("div");
         filaBtns.className = "header-actions";
         const btnInst = document.createElement("button");
         btnInst.type = "button";
         btnInst.className = "btn btn-primary btn-sm diag-action";
-        btnInst.textContent = "Instalar RVC";
-        btnInst.addEventListener("click", () => iniciarInstalacionRvc(li));
+        btnInst.textContent = "Instalar Qwen3";
+        btnInst.addEventListener("click", () => iniciarInstalacionQwen(li));
         const btnBat = document.createElement("button");
         btnBat.type = "button";
         btnBat.className = "btn btn-secondary btn-sm diag-action";
         btnBat.textContent = "Guardar .bat";
-        btnBat.addEventListener("click", () => descargarInstaladorRvc());
+        btnBat.addEventListener("click", () => descargarInstaladorQwen());
         filaBtns.appendChild(btnInst);
         filaBtns.appendChild(btnBat);
         li.appendChild(filaBtns);
 
         const barraWrap = document.createElement("div");
-        barraWrap.id = "rvc-progreso-wrap";
-        barraWrap.className = "rvc-progress hidden";
+        barraWrap.id = "qwen-progreso-wrap";
+        barraWrap.className = "qwen-progress hidden";
         barraWrap.innerHTML =
-          '<div class="meter-track"><div id="rvc-progreso-fill" class="meter-fill"></div></div>' +
-          '<span id="rvc-progreso-texto" class="diag-msg"></span>';
+          '<div class="meter-track"><div id="qwen-progreso-fill" class="meter-fill"></div></div>' +
+          '<span id="qwen-progreso-texto" class="diag-msg"></span>';
         li.appendChild(barraWrap);
-      } else if (item.accion === "desinstalar_rvc") {
+      } else if (item.accion === "desinstalar_qwen") {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "btn btn-secondary btn-sm diag-action";
-        btn.textContent = "Desinstalar RVC";
-        btn.addEventListener("click", () => desinstalarRvc());
+        btn.textContent = "Desinstalar Qwen3";
+        btn.addEventListener("click", () => desinstalarQwen());
         li.appendChild(btn);
       }
 
@@ -388,60 +444,152 @@
     }
   }
 
-  function renderRvc(rvcInfo, config) {
-    const modeloActivo = config.modelo_rvc;
-    const pitchActivo = config.pitch_rvc;
-    selectRvc.innerHTML = "";
+  function renderMicrofono(microfonos, microfonoId, silenciado) {
+    selectMicrofono.innerHTML = "";
     const optOff = document.createElement("option");
     optOff.value = "";
-    const modelos = (rvcInfo && rvcInfo.modelos) || [];
-    optOff.textContent =
-      modelos.length === 0
-        ? "Desactivada (sin modelos en voces/)"
-        : "Desactivada (voz base)";
-    selectRvc.appendChild(optOff);
+    optOff.textContent = "Desactivado (solo texto)";
+    selectMicrofono.appendChild(optOff);
 
-    for (const m of modelos) {
+    for (const dev of microfonos || []) {
+      if (dev.es_vb_cable || dev.es_virtual) continue;
       const opt = document.createElement("option");
-      opt.value = m.nombre;
-      opt.textContent = m.tiene_index ? `${m.nombre} (.pth + .index)` : `${m.nombre} (.pth)`;
-      if (modeloActivo && m.nombre === modeloActivo) {
+      opt.value = String(dev.indice);
+      opt.textContent = dev.es_predeterminado
+        ? `${dev.nombre} (Principal de Windows)`
+        : dev.nombre;
+      if (microfonoId !== null && microfonoId !== undefined && dev.indice === microfonoId) {
         opt.selected = true;
       }
-      selectRvc.appendChild(opt);
+      selectMicrofono.appendChild(opt);
     }
 
-    const pitch = Number(pitchActivo || 0);
-    rangePitch.value = String(pitch);
-    valPitch.textContent = `${pitch > 0 ? "+" : ""}${pitch} st`;
+    microSilenciadoActual = Boolean(silenciado);
+    const activo = microfonoId !== null && microfonoId !== undefined;
+    btnSilenciarMicro.disabled = !activo;
+    btnSilenciarMicro.textContent = microSilenciadoActual
+      ? "Micro silenciado"
+      : "Silenciar micro";
+    btnSilenciarMicro.classList.toggle("btn-mute-activo", activo && microSilenciadoActual);
+    iniciarPollingMic(activo);
+  }
 
-    selectRvcModo.value = config.rvc_modo || "rmvpe";
-    const idxPct = Math.round(
-      (config.rvc_index_rate !== undefined ? config.rvc_index_rate : 0.75) * 100
-    );
-    rangeRvcIndex.value = String(idxPct);
-    valRvcIndex.textContent = `${idxPct}%`;
+  function actualizarMedidorMic(nivel, silenciado) {
+    const pct = Math.max(0, Math.min(100, Math.round((nivel || 0) * 100)));
+    micMeterFill.style.width = silenciado ? "0%" : `${pct}%`;
+    micMeterFill.classList.toggle("nivel-alto", !silenciado && pct >= 60 && pct < 85);
+    micMeterFill.classList.toggle("nivel-pico", !silenciado && pct >= 85);
+    if (silenciado) {
+      micMeterTexto.textContent = "Silenciado";
+    } else if (pct >= 85) {
+      micMeterTexto.textContent = `${pct}% ¡Alto!`;
+    } else {
+      micMeterTexto.textContent = `${pct}%`;
+    }
+  }
 
-    const protVal = Number(
-      config.rvc_protect !== undefined ? config.rvc_protect : 0.33
-    );
-    rangeRvcProtect.value = String(Math.round(protVal * 100));
-    valRvcProtect.textContent = protVal.toFixed(2);
+  function iniciarPollingMic(activo) {
+    if (timerNivelMic !== null) {
+      clearInterval(timerNivelMic);
+      timerNivelMic = null;
+    }
+    micMeterWrap.classList.toggle("hidden", !activo);
+    if (!activo) {
+      actualizarMedidorMic(0, false);
+      return;
+    }
+    if (microSilenciadoActual) {
+      actualizarMedidorMic(0, true);
+    }
+    timerNivelMic = setInterval(async () => {
+      try {
+        const res = await api("/api/microfono/nivel");
+        if (res.activo) {
+          actualizarMedidorMic(res.nivel, Boolean(res.silenciado));
+        }
+      } catch {
+        // Ignorar errores transitorios del medidor en vivo
+      }
+    }, 80);
+  }
 
-    const rvcManual = Boolean(config.rvc_manual);
-    chkRvcManual.checked = rvcManual;
-    selectRvcModo.disabled = !rvcManual;
-    rangeRvcIndex.disabled = !rvcManual;
-    rangeRvcProtect.disabled = !rvcManual;
+  function actualizarVistaRefQwen() {
+    const nombre = selectQwen.value;
+    selectQwen.classList.toggle("is-placeholder", !nombre);
+    if (!qwenRefBloque) return;
 
-    const rvcActivo = Boolean(modeloActivo);
-    selectVoz.disabled = rvcActivo;
-    selectVoz.title = rvcActivo
-      ? "Desactivado mientras usas una voz personalizada RVC"
-      : "";
+    if (!nombre) {
+      qwenRefBloque.classList.add("hidden");
+      editandoRefQwen = false;
+      return;
+    }
 
-    const backendRvcOk = Boolean(rvcInfo && rvcInfo.backend_disponible);
-    btnInstalarRvc.classList.toggle("hidden", backendRvcOk);
+    qwenRefBloque.classList.remove("hidden");
+    if (editandoRefQwen) {
+      qwenRefSinTxt.classList.add("hidden");
+      qwenRefPreview.classList.add("hidden");
+      qwenRefEditor.classList.remove("hidden");
+      return;
+    }
+
+    const textoGuardado = (qwenRefTexts[nombre] || "").trim();
+    qwenRefEditor.classList.add("hidden");
+    if (textoGuardado) {
+      qwenRefPreviewTexto.textContent = textoGuardado;
+      qwenRefPreview.classList.remove("hidden");
+      qwenRefSinTxt.classList.add("hidden");
+    } else {
+      qwenRefPreview.classList.add("hidden");
+      qwenRefSinTxt.classList.remove("hidden");
+    }
+  }
+
+  function renderQwen(config, qwenInfo) {
+    const qwenActivo = config.voz_qwen;
+    const vocesQwen = (qwenInfo && qwenInfo.voces) || [];
+
+    const prevQwen = selectQwen.value;
+    selectQwen.innerHTML = "";
+    const optOffQwen = document.createElement("option");
+    optOffQwen.value = "";
+    optOffQwen.textContent =
+      vocesQwen.length === 0 ? "Sin clips en voces/" : "Seleccionar un clip";
+    selectQwen.appendChild(optOffQwen);
+
+    qwenRefTexts = {};
+    for (const q of vocesQwen) {
+      qwenRefTexts[q.nombre] = q.ref_text || "";
+      const opt = document.createElement("option");
+      opt.value = q.nombre;
+      opt.textContent = q.tiene_txt ? `${q.nombre} (ICL)` : q.nombre;
+      if (qwenActivo ? q.nombre === qwenActivo : q.nombre === prevQwen) {
+        opt.selected = true;
+      }
+      selectQwen.appendChild(opt);
+    }
+
+    actualizarVistaRefQwen();
+
+    if (qwenHint) {
+      const qwenOk = Boolean(qwenInfo && qwenInfo.disponible);
+      qwenHint.textContent = qwenOk
+        ? "Usa un clip limpio de 3–15 s (.wav o .mp3) en voces/."
+        : "Qwen3-TTS no está instalado (instálalo desde la pestaña Estado).";
+    }
+
+    selectVoz.disabled = false;
+    selectVoz.title = "";
+
+    if (!modoInicialSincronizado) {
+      modoInicialSincronizado = true;
+      if (qwenActivo || config.modo_motor === "qwen") {
+        modoActual = "qwen";
+        cambiarVista("qwen");
+      } else {
+        modoActual = "tts";
+        cambiarVista("tts");
+      }
+    }
   }
 
   async function abrirWebVbCable() {
@@ -453,10 +601,10 @@
     }
   }
 
-  async function descargarInstaladorRvc() {
+  async function descargarInstaladorQwen() {
     try {
-      mostrarFeedback("Elige dónde guardar instalar_rvc.bat...");
-      const res = await api("/api/rvc/guardar-instalador", { method: "POST" });
+      mostrarFeedback("Elige dónde guardar instalar_qwen.bat...");
+      const res = await api("/api/qwen/guardar-instalador", { method: "POST" });
       if (res.cancelado) {
         mostrarFeedback("Guardado cancelado.");
         return;
@@ -466,46 +614,46 @@
         return;
       }
 
-      const resp = await fetch("/api/rvc/descargar-instalador", {
+      const resp = await fetch("/api/qwen/descargar-instalador", {
         headers: { "X-VozChat-Token": token },
       });
       if (!resp.ok) {
-        throw new Error("No se pudo descargar instalar_rvc.bat.");
+        throw new Error("No se pudo descargar instalar_qwen.bat.");
       }
       const blob = await resp.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "instalar_rvc.bat";
+      a.download = "instalar_qwen.bat";
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      mostrarFeedback("Descargado instalar_rvc.bat. Ejecútalo junto a VozChat.exe.");
+      mostrarFeedback("Descargado instalar_qwen.bat. Ejecútalo junto a VozChat.exe.");
     } catch (err) {
       mostrarFeedback(err.message, true);
     }
   }
 
-  async function iniciarInstalacionRvc() {
+  async function iniciarInstalacionQwen() {
     try {
-      await api("/api/rvc/instalar", { method: "POST" });
-      mostrarFeedback("Instalando RVC en .venv-rvc...");
-      await sondearProgresoRvc();
+      await api("/api/qwen/instalar", { method: "POST" });
+      mostrarFeedback("Instalando Qwen3-TTS en .venv-qwen...");
+      await sondearProgresoQwen();
     } catch (err) {
       mostrarFeedback(err.message, true);
     }
   }
 
-  async function sondearProgresoRvc() {
-    const wrap = document.getElementById("rvc-progreso-wrap");
-    const fill = document.getElementById("rvc-progreso-fill");
-    const txt = document.getElementById("rvc-progreso-texto");
+  async function sondearProgresoQwen() {
+    const wrap = document.getElementById("qwen-progreso-wrap");
+    const fill = document.getElementById("qwen-progreso-fill");
+    const txt = document.getElementById("qwen-progreso-texto");
     if (wrap) wrap.classList.remove("hidden");
 
     const timer = setInterval(async () => {
       try {
-        const p = await api("/api/rvc/progreso");
+        const p = await api("/api/qwen/progreso");
         if (fill) fill.style.width = `${p.porcentaje || 0}%`;
         if (txt) txt.textContent = p.error || p.mensaje || "Instalando...";
 
@@ -514,7 +662,7 @@
           if (p.error) {
             mostrarFeedback(p.error, true);
           } else if (p.porcentaje === 100) {
-            mostrarFeedback("¡RVC instalado correctamente!");
+            mostrarFeedback("¡Qwen3-TTS instalado correctamente!");
             await cargarEstado(false);
           }
         }
@@ -524,15 +672,15 @@
     }, 1500);
   }
 
-  async function desinstalarRvc() {
-    if (!window.confirm("¿Eliminar la carpeta .venv-rvc para desinstalar RVC?")) {
+  async function desinstalarQwen() {
+    if (!window.confirm("¿Eliminar la carpeta .venv-qwen para desinstalar Qwen3-TTS?")) {
       return;
     }
     try {
-      mostrarFeedback("Desinstalando RVC...");
-      await api("/api/rvc/desinstalar", { method: "POST" });
+      mostrarFeedback("Desinstalando Qwen3-TTS...");
+      await api("/api/qwen/desinstalar", { method: "POST" });
       await cargarEstado(false);
-      mostrarFeedback("RVC desinstalado correctamente.");
+      mostrarFeedback("Qwen3-TTS desinstalado correctamente.");
     } catch (err) {
       mostrarFeedback(err.message, true);
     }
@@ -564,8 +712,6 @@
     textoInput.maxLength = maxCaracteres;
     actualizarContador();
 
-    rangeVelocidad.value = String(data.config.velocidad);
-    valVelocidad.textContent = `${Number(data.config.velocidad).toFixed(2).replace(/\.00$/, ".0")}x`;
     const volPct = Math.round(data.config.volumen * 100);
     rangeVolumen.value = String(volPct);
     valVolumen.textContent = `${volPct}%`;
@@ -580,7 +726,12 @@
     }
 
     renderMonitor(data.dispositivos, data.config.monitor_id);
-    renderRvc(data.rvc, data.config);
+    renderMicrofono(
+      data.microfonos,
+      data.config.microfono_id,
+      data.config.microfono_silenciado
+    );
+    renderQwen(data.config, data.qwen);
     renderDiagnostico(data.diagnostico);
     renderHistorial(data.historial);
     if (selectVoz.options.length === 0) {
@@ -589,6 +740,10 @@
   }
 
   async function enviarTexto(textoOpcional = null) {
+    if (modoActual === "qwen" && !selectQwen.value) {
+      mostrarFeedback("Seleccione la voz clonada.", true);
+      return;
+    }
     const texto = (textoOpcional !== null ? textoOpcional : textoInput.value).trim();
     if (!texto) {
       mostrarFeedback("Escribe un mensaje antes de hablar.", true);
@@ -668,16 +823,6 @@
     });
   });
 
-  rangeVelocidad.addEventListener("input", () => {
-    valVelocidad.textContent = `${Number(rangeVelocidad.value).toFixed(2).replace(/\.00$/, ".0")}x`;
-  });
-  rangeVelocidad.addEventListener("change", async () => {
-    await api("/api/config", {
-      method: "POST",
-      body: JSON.stringify({ velocidad: Number(rangeVelocidad.value) }),
-    });
-  });
-
   rangeVolumen.addEventListener("input", () => {
     valVolumen.textContent = `${rangeVolumen.value}%`;
   });
@@ -699,80 +844,114 @@
     await cargarEstado(false);
   });
 
-  selectRvc.addEventListener("change", async () => {
-    const val = selectRvc.value;
-    await api("/api/config", {
-      method: "POST",
-      body: JSON.stringify(
-        val === "" ? { desactivar_rvc: true } : { modelo_rvc: val }
-      ),
-    });
-    await cargarEstado(false);
+  selectMicrofono.addEventListener("change", async () => {
+    const val = selectMicrofono.value;
+    try {
+      await api("/api/config", {
+        method: "POST",
+        body: JSON.stringify(
+          val === "" ? { desactivar_microfono: true } : { microfono_id: Number(val) }
+        ),
+      });
+      await cargarEstado(false);
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+      await cargarEstado(false);
+    }
   });
 
-  btnAbrirVoces.addEventListener("click", async () => {
+  btnSilenciarMicro.addEventListener("click", async () => {
     try {
-      await api("/api/voces/abrir-carpeta", { method: "POST" });
+      await api("/api/config", {
+        method: "POST",
+        body: JSON.stringify({ microfono_silenciado: !microSilenciadoActual }),
+      });
+      await cargarEstado(false);
     } catch (err) {
       mostrarFeedback(err.message, true);
     }
   });
 
-  btnRecargarVoces.addEventListener("click", async () => {
+  selectQwen.addEventListener("change", async () => {
+    const val = selectQwen.value;
+    editandoRefQwen = false;
+    actualizarVistaRefQwen();
+    const payload = val ? { voz_qwen: val } : { desactivar_qwen: true };
+    await api("/api/config", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    });
+    await cargarEstado(false);
+  });
+
+  function abrirEditorRefQwen() {
+    const nombre = selectQwen.value;
+    if (!nombre) return;
+    editandoRefQwen = true;
+    inputQwenRefText.value = qwenRefTexts[nombre] || "";
+    actualizarVistaRefQwen();
+    inputQwenRefText.focus();
+  }
+
+  if (btnAgregarQwenTxt) {
+    btnAgregarQwenTxt.addEventListener("click", abrirEditorRefQwen);
+  }
+  if (btnEditarQwenTxt) {
+    btnEditarQwenTxt.addEventListener("click", abrirEditorRefQwen);
+  }
+  if (btnCancelarQwenTxt) {
+    btnCancelarQwenTxt.addEventListener("click", () => {
+      editandoRefQwen = false;
+      actualizarVistaRefQwen();
+    });
+  }
+
+  if (btnGuardarQwenTxt) {
+    btnGuardarQwenTxt.addEventListener("click", async () => {
+      const nombre = selectQwen.value;
+      if (!nombre) {
+        mostrarFeedback("Seleccione la voz clonada.", true);
+        return;
+      }
+      const refText = inputQwenRefText ? inputQwenRefText.value.trim() : "";
+      try {
+        await api("/api/qwen/ref-text", {
+          method: "POST",
+          body: JSON.stringify({ nombre_voz: nombre, ref_text: refText }),
+        });
+        qwenRefTexts[nombre] = refText;
+        editandoRefQwen = false;
+        await cargarEstado(false);
+        mostrarFeedback(
+          refText
+            ? "Texto del clip guardado (modo ICL activo)."
+            : "Texto del clip borrado (modo solo audio)."
+        );
+      } catch (err) {
+        mostrarFeedback(err.message, true);
+      }
+    });
+  }
+
+  async function abrirCarpetaVoces() {
+    try {
+      await api("/api/voces/abrir-carpeta", { method: "POST" });
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function recargarListaVoces() {
     await cargarEstado(false);
     mostrarFeedback("Lista de voces actualizada.");
-  });
+  }
+
+  btnAbrirVocesQwen.addEventListener("click", abrirCarpetaVoces);
+  btnRecargarVocesQwen.addEventListener("click", recargarListaVoces);
 
   window.addEventListener("focus", () => {
+    if (editandoRefQwen) return;
     cargarEstado(false).catch(() => {});
-  });
-
-  btnInstalarRvc.addEventListener("click", () => descargarInstaladorRvc());
-
-  rangePitch.addEventListener("input", () => {
-    const p = Number(rangePitch.value);
-    valPitch.textContent = `${p > 0 ? "+" : ""}${p} st`;
-  });
-  rangePitch.addEventListener("change", async () => {
-    await api("/api/config", {
-      method: "POST",
-      body: JSON.stringify({ pitch_rvc: Number(rangePitch.value) }),
-    });
-  });
-
-  chkRvcManual.addEventListener("change", async () => {
-    await api("/api/config", {
-      method: "POST",
-      body: JSON.stringify({ rvc_manual: chkRvcManual.checked }),
-    });
-    await cargarEstado(false);
-  });
-
-  selectRvcModo.addEventListener("change", async () => {
-    await api("/api/config", {
-      method: "POST",
-      body: JSON.stringify({ rvc_modo: selectRvcModo.value }),
-    });
-  });
-
-  rangeRvcIndex.addEventListener("input", () => {
-    valRvcIndex.textContent = `${rangeRvcIndex.value}%`;
-  });
-  rangeRvcIndex.addEventListener("change", async () => {
-    await api("/api/config", {
-      method: "POST",
-      body: JSON.stringify({ rvc_index_rate: Number(rangeRvcIndex.value) / 100 }),
-    });
-  });
-
-  rangeRvcProtect.addEventListener("input", () => {
-    valRvcProtect.textContent = (Number(rangeRvcProtect.value) / 100).toFixed(2);
-  });
-  rangeRvcProtect.addEventListener("change", async () => {
-    await api("/api/config", {
-      method: "POST",
-      body: JSON.stringify({ rvc_protect: Number(rangeRvcProtect.value) / 100 }),
-    });
   });
 
   btnLimpiarHistorial.addEventListener("click", async () => {
@@ -789,7 +968,7 @@
   btnRevisar.addEventListener("click", async () => {
     btnRevisar.disabled = true;
     btnRevisar.textContent = "Revisando...";
-    mostrarDiagFeedback("Comprobando VB-Cable, audífonos, TTS y RVC...");
+    mostrarDiagFeedback("Comprobando VB-Cable, audífonos, TTS y Qwen3...");
     try {
       await cargarEstado(true);
       const hora = new Date().toLocaleTimeString([], {
@@ -811,7 +990,8 @@
       btnRevisar.textContent = "Revisar de nuevo";
     }
   });
-  tabEscribir.addEventListener("click", () => cambiarVista("escribir"));
+  tabTts.addEventListener("click", () => seleccionarModo("tts"));
+  tabQwen.addEventListener("click", () => seleccionarModo("qwen"));
   tabEstado.addEventListener("click", () => cambiarVista("estado"));
   btnIrDiagnostico.addEventListener("click", () => cambiarVista("estado"));
   btnDescargarVbCableAlerta.addEventListener("click", () => abrirWebVbCable());

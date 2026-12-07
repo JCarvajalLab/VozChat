@@ -43,11 +43,11 @@ def carpeta_cache() -> Path:
     return directorio_datos() / "cache"
 
 
-def carpeta_rvc() -> Path:
-    """Ruta del entorno aislado opcional de RVC (.venv-rvc)."""
-    return directorio_datos() / ".venv-rvc"
+def carpeta_qwen() -> Path:
+    """Ruta del entorno aislado experimental de Qwen3-TTS (.venv-qwen)."""
+    return directorio_datos() / ".venv-qwen"
 
 
-def ruta_worker_rvc() -> Path:
-    """Ruta del script worker de RVC accesible tanto en código fuente como en .exe."""
-    return directorio_recursos() / "vozchat" / "tts" / "_rvc_worker.py"
+def ruta_worker_qwen() -> Path:
+    """Ruta del script worker de Qwen3-TTS accesible tanto en código fuente como en .exe."""
+    return directorio_recursos() / "vozchat" / "tts" / "_qwen_worker.py"
