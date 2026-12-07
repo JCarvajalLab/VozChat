@@ -26,7 +26,8 @@
       </div>
 
       <nav class="tab-switch" aria-label="Vistas principales">
-        <button id="tab-escribir" class="tab-btn active" type="button" aria-pressed="true">Escribir</button>
+        <button id="tab-tts" class="tab-btn active" type="button" aria-pressed="true">TTS</button>
+        <button id="tab-qwen" class="tab-btn" type="button" aria-pressed="false">Qwen3</button>
         <button id="tab-estado" class="tab-btn" type="button" aria-pressed="false">
           <span id="estado-pill-dot" class="dot dot-neutro" aria-hidden="true"></span>
           <span id="estado-pill-texto">Estado</span>
@@ -95,56 +96,48 @@
 
         <div class="card controls-card" aria-label="Ajustes de voz y audio">
           <div class="controls-grid">
-            <div class="control-group control-wide">
-              <label for="select-rvc">Voz personalizada (RVC)</label>
-              <div class="rvc-row">
-                <select id="select-rvc">
-                  <option value="">Desactivada (voz base)</option>
-                </select>
-                <button id="btn-abrir-voces" class="btn btn-ghost btn-xs" type="button" title="Abrir carpeta voces/ en el Explorador">Abrir</button>
-                <button id="btn-recargar-voces" class="btn btn-ghost btn-xs" type="button" title="Recargar lista de voces">↻</button>
-                <button id="btn-instalar-rvc" class="btn btn-secondary btn-xs hidden" type="button" title="Descargar instalar_rvc.bat para activar voces RVC">Instalar RVC (.bat)</button>
+            <!-- Controles propios de Qwen3-TTS -->
+            <div id="grupo-qwen-controles" class="mode-panel control-wide hidden">
+              <div class="controls-grid">
+                <div class="control-group control-wide">
+                  <label for="select-qwen">Voz clonada (Qwen3-TTS 0.6B)</label>
+                  <div class="rvc-row">
+                    <select id="select-qwen" class="is-placeholder">
+                      <option value="">Seleccionar un clip</option>
+                    </select>
+                    <button id="btn-abrir-voces-qwen" class="btn btn-ghost btn-xs" type="button" title="Abrir carpeta voces/ en el Explorador">Abrir</button>
+                    <button id="btn-recargar-voces-qwen" class="btn btn-ghost btn-xs" type="button" title="Recargar lista de clips">↻</button>
+                  </div>
+                  <p id="qwen-hint" class="hint mode-hint">Usa un clip limpio de 3–15 s (.wav o .mp3) en voces/.</p>
+                </div>
+
+                <div id="qwen-ref-bloque" class="control-group control-wide hidden">
+                  <label>Texto del clip (opcional — mejora el acento con modo ICL)</label>
+
+                  <div id="qwen-ref-sin-txt" class="hidden">
+                    <button id="btn-agregar-qwen-txt" class="btn btn-secondary btn-xs" type="button">Agregar texto del clip</button>
+                  </div>
+
+                  <div id="qwen-ref-preview" class="qwen-ref-preview hidden">
+                    <p id="qwen-ref-preview-texto" class="qwen-ref-preview-texto"></p>
+                    <button id="btn-editar-qwen-txt" class="btn btn-ghost btn-xs" type="button">Editar</button>
+                  </div>
+
+                  <div id="qwen-ref-editor" class="qwen-ref-editor hidden">
+                    <textarea id="input-qwen-ref-text" rows="2" maxlength="1500" placeholder="Escribe exactamente lo que dice el audio del clip..."></textarea>
+                    <div class="qwen-ref-actions">
+                      <button id="btn-cancelar-qwen-txt" class="btn btn-ghost btn-xs" type="button">Cancelar</button>
+                      <button id="btn-guardar-qwen-txt" class="btn btn-primary btn-xs" type="button">Guardar</button>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div class="control-group">
-              <label for="range-pitch">Tono RVC <strong id="val-pitch">0 st</strong></label>
-              <input id="range-pitch" type="range" min="-12" max="12" step="1" value="0">
-            </div>
-
-            <div class="control-group">
+            <!-- Voz base (visible en TTS; oculta en Qwen3) -->
+            <div id="grupo-voz-base" class="control-group control-wide">
               <label for="select-voz">Voz base</label>
               <select id="select-voz"></select>
-            </div>
-
-            <div class="rvc-tuning-box control-wide" title="Se ajusta automáticamente al leer .pth e .index; activa Editar manual para ajustarlo">
-              <div class="rvc-tuning-header">
-                <span>Ajuste automático por voz</span>
-                <label class="rvc-manual-toggle" for="chk-rvc-manual">
-                  <input id="chk-rvc-manual" type="checkbox">
-                  <span>Editar manual</span>
-                </label>
-              </div>
-              <div class="rvc-tuning-grid">
-                <div class="control-group">
-                  <label for="select-rvc-modo">Motor RVC</label>
-                  <select id="select-rvc-modo" disabled>
-                    <option value="rmvpe">RMVPE (GPU)</option>
-                    <option value="harvest">Harvest (Clásico)</option>
-                    <option value="pm">PM (Rápido)</option>
-                  </select>
-                </div>
-
-                <div class="control-group">
-                  <label for="range-rvc-index">Acento (.index) <strong id="val-rvc-index">75%</strong></label>
-                  <input id="range-rvc-index" type="range" min="0" max="100" step="5" value="75" disabled>
-                </div>
-
-                <div class="control-group">
-                  <label for="range-rvc-protect">Dicción <strong id="val-rvc-protect">0.33</strong></label>
-                  <input id="range-rvc-protect" type="range" min="0" max="50" step="1" value="33" disabled>
-                </div>
-              </div>
             </div>
 
             <div class="control-group control-wide">
@@ -211,7 +204,7 @@
             id="btn-revisar"
             class="btn btn-secondary btn-sm"
             type="button"
-            title="Vuelve a comprobar VB-Cable, audífonos, conexión TTS y RVC"
+            title="Vuelve a comprobar VB-Cable, audífonos, conexión TTS y Qwen3"
           >Revisar de nuevo</button>
         </div>
       </div>

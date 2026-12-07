@@ -14,6 +14,7 @@ from vozchat.audio.mezclador import MezcladorMicrofono
 def test_listar_dispositivos_entrada_filtra_vb_cable_y_wrappers(monkeypatch):
     fake_devices = [
         {"name": "Asignador de sonido Microsoft - Input", "max_input_channels": 2, "hostapi": 0, "default_samplerate": 44100},
+        {"name": "Controlador primario de captura de sonido", "max_input_channels": 2, "hostapi": 1, "default_samplerate": 48000},
         {"name": "CABLE Output (VB-Audio Virtual Cable)", "max_input_channels": 2, "hostapi": 1, "default_samplerate": 48000},
         {"name": "Micrófono HyperX", "max_input_channels": 1, "hostapi": 1, "default_samplerate": 48000},
         {"name": "Micrófono HyperX", "max_input_channels": 1, "hostapi": 0, "default_samplerate": 48000},
@@ -22,7 +23,7 @@ def test_listar_dispositivos_entrada_filtra_vb_cable_y_wrappers(monkeypatch):
     fake_sd = SimpleNamespace(
         query_devices=lambda: fake_devices,
         query_hostapis=lambda: [{"name": "MME"}, {"name": "Windows DirectSound"}],
-        default=SimpleNamespace(device=(2, 4)),
+        default=SimpleNamespace(device=(3, 5)),
     )
     monkeypatch.setattr(dispositivos, "sd", fake_sd)
 

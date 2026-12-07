@@ -31,7 +31,7 @@ def ejecutar_diagnostico(
     edge_tts_ok: bool,
     dispositivos: list[DispositivoAudio] | None = None,
     piper_ok: bool = False,
-    rvc_info: dict[str, object] | None = None,
+    qwen_info: dict[str, object] | None = None,
     microfono_nombre: str | None = None,
     microfono_silenciado: bool = False,
 ) -> dict[str, object]:
@@ -190,45 +190,43 @@ def ejecutar_diagnostico(
         )
     )
 
-    info_rvc = rvc_info or {}
-    rvc_backend = bool(info_rvc.get("backend_disponible", False))
-    rvc_gpu = bool(info_rvc.get("gpu_disponible", False))
-    rvc_ruta = str(info_rvc.get("ruta_instalacion", ".venv-rvc"))
-    rvc_modelos = list(info_rvc.get("modelos", [])) if isinstance(info_rvc.get("modelos"), list) else []
+    info_qwen = qwen_info or {}
+    qwen_ok = bool(info_qwen.get("disponible", False))
+    qwen_ruta = str(info_qwen.get("ruta_instalacion", ".venv-qwen"))
+    qwen_voces = list(info_qwen.get("voces", [])) if isinstance(info_qwen.get("voces"), list) else []
 
-    if rvc_backend and rvc_modelos:
-        hw = "GPU CUDA" if rvc_gpu else "CPU"
+    if qwen_ok and qwen_voces:
         items.append(
             ItemDiagnostico(
-                id="rvc",
-                titulo="Voces personalizadas (RVC)",
+                id="qwen",
+                titulo="Voces clonadas (Qwen3-TTS)",
                 estado="verde",
-                mensaje=f"{len(rvc_modelos)} modelo(s) listos ({hw}). Carpeta RVC: {rvc_ruta}",
-                accion="desinstalar_rvc",
+                mensaje=f"{len(qwen_voces)} clip(s) listos. Carpeta Qwen3: {qwen_ruta}",
+                accion="desinstalar_qwen",
             )
         )
-    elif rvc_backend:
+    elif qwen_ok:
         items.append(
             ItemDiagnostico(
-                id="rvc",
-                titulo="Voces personalizadas (RVC)",
+                id="qwen",
+                titulo="Voces clonadas (Qwen3-TTS)",
                 estado="info",
-                mensaje=f"RVC instalado en {rvc_ruta}; agrega un .pth en voces/.",
-                accion="desinstalar_rvc",
+                mensaje=f"Qwen3 instalado en {qwen_ruta}; agrega un clip .wav/.mp3 en voces/.",
+                accion="desinstalar_qwen",
             )
         )
     else:
         items.append(
             ItemDiagnostico(
-                id="rvc",
-                titulo="Voces personalizadas (RVC)",
+                id="qwen",
+                titulo="Voces clonadas (Qwen3-TTS)",
                 estado="amarillo",
                 mensaje=(
-                    "RVC no instalado (opcional). Descarga y ejecuta instalar_rvc.bat "
-                    f"junto a VozChat; se guardará en: {rvc_ruta}"
+                    "Qwen3-TTS no instalado (opcional). Instala aquí o descarga instalar_qwen.bat "
+                    f"junto a VozChat; se guardará en: {qwen_ruta}"
                 ),
-                accion="descargar_rvc_bat",
-                url="/api/rvc/descargar-instalador",
+                accion="descargar_qwen_bat",
+                url="/api/qwen/descargar-instalador",
             )
         )
 
