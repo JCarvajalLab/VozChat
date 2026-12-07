@@ -6,8 +6,8 @@ a = Analysis(
     binaries=[],
     datas=[
         ("vozchat/web", "vozchat/web"),
-        ("vozchat/tts/_rvc_worker.py", "vozchat/tts"),
-        ("instalar_rvc.bat", "."),
+        ("vozchat/tts/_qwen_worker.py", "vozchat/tts"),
+        ("instalar_qwen.bat", "."),
     ],
     hiddenimports=[
         "uvicorn.logging",
