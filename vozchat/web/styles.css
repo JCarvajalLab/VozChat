@@ -114,9 +114,9 @@ body {
   border: none;
   background: transparent;
   color: var(--muted);
-  padding: 6px 14px;
+  padding: 6px 12px;
   border-radius: 999px;
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
   transition: background 150ms ease, color 150ms ease;
@@ -427,6 +427,59 @@ input:focus-visible {
   grid-column: 1 / -1;
 }
 
+.mode-panel {
+  display: block;
+}
+
+select.is-placeholder {
+  color: var(--muted);
+}
+
+.mode-hint {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.qwen-ref-preview {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 7px 10px;
+}
+
+.qwen-ref-preview-texto {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--text);
+  line-height: 1.35;
+  max-height: 54px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.qwen-ref-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qwen-ref-editor textarea {
+  font-size: 0.85rem;
+  padding: 7px 10px;
+  min-height: 52px;
+}
+
+.qwen-ref-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
 .rvc-tuning-box {
   display: flex;
   flex-direction: column;
@@ -540,7 +593,8 @@ input:focus-visible {
   align-items: center;
 }
 
-.rvc-row select {
+.rvc-row select,
+.rvc-row input {
   width: auto;
   flex: 1;
   min-width: 0;
@@ -774,7 +828,7 @@ input[type="range"]:disabled {
   margin-top: 2px;
 }
 
-.rvc-progress {
+.qwen-progress {
   display: flex;
   flex-direction: column;
   gap: 4px;

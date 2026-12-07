@@ -22,7 +22,7 @@ from vozchat.config import Configuracion, LimitadorTasa, validar_texto
 from vozchat.rutas import directorio_datos
 from vozchat.servidor import EstadoServidor, crear_app
 from vozchat.tts.edge import ErrorTTS, listar_voces_espanol, sintetizar_pcm
-from vozchat.tts.rvc import detener_worker_rvc
+from vozchat.tts.qwen import detener_worker_qwen
 
 FRASE_PRUEBA = "Hola, esto es VozChat"
 
@@ -195,18 +195,18 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
     )
     estado.on_top_callback = lambda val: setattr(ventana, "on_top", bool(val))
 
-    def _elegir_ruta_rvc() -> str | None:
+    def _elegir_ruta_qwen() -> str | None:
         resultado = ventana.create_file_dialog(
             webview.FileDialog.SAVE,
             directory=str(directorio_datos()),
-            save_filename="instalar_rvc.bat",
+            save_filename="instalar_qwen.bat",
             file_types=("Script de Windows (*.bat)",),
         )
         if not resultado:
             return None
         return str(resultado[0] if isinstance(resultado, (list, tuple)) else resultado)
 
-    estado.elegir_ruta_rvc_callback = _elegir_ruta_rvc
+    estado.elegir_ruta_qwen_callback = _elegir_ruta_qwen
 
     def _elegir_carpeta_voz() -> str | None:
         resultado = ventana.create_file_dialog(
@@ -249,7 +249,7 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
     finally:
         atajo.detener()
         estado.mezclador.detener()
-        detener_worker_rvc()
+        detener_worker_qwen()
         servidor.should_exit = True
         servidor.force_exit = True
         if getattr(sys, "frozen", False):

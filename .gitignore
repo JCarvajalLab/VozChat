@@ -10,6 +10,8 @@ secrets/
 venv/
 .venv/
 .venv-rvc/
+.venv-xtts/
+.venv-qwen/
 __pycache__/
 *.py[cod]
 *$py.class

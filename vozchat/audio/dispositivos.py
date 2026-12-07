@@ -13,8 +13,10 @@ except Exception:  # noqa: BLE001
 _WRAPPERS_SISTEMA = (
     "asignador de sonido microsoft",
     "controlador primario de sonido",
+    "controlador primario de captura",
     "microsoft sound mapper",
     "primary sound driver",
+    "primary sound capture",
 )
 
 
