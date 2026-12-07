@@ -5,17 +5,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-05
+## [1.0.0] - 2026-12-07
 
 ### Added
-- **v1.0 — Mezclador de micrófono + TTS (`vozchat/audio/mezclador.py`, `vozchat/audio/dispositivos.py`):**
-  - Captura en vivo del micrófono físico (`listar_dispositivos_entrada`, ocultando `CABLE Output` y wrappers de sistema para evitar bucles) mezclada hacia `CABLE Input` junto con el audio TTS/RVC, manteniendo **Escucharme (audífonos)** solo para el TTS sin eco.
-  - Botón **Silenciar micro / Micro silenciado** en la interfaz para cortar únicamente el micrófono físico dejando pasar el TTS/RVC por VB-Cable.
-  - Medidor visual en tiempo real (**altímetro** verde → amarillo → rojo `¡Alto!`) debajo del selector de micrófono mediante `GET /api/microfono/nivel`.
-  - Fila **Puente de micrófono** en el Panel de estado (`vozchat/diagnostico.py`).
+- **v1.0 — Mezclador de micrófono + Clonación de voz Qwen3-TTS (`vozchat/audio/mezclador.py`, `vozchat/tts/qwen.py`):**
+  - Captura en vivo del micrófono físico (`listar_dispositivos_entrada`, ocultando `CABLE Output`, `"Controlador primario de captura de sonido"` y wrappers de sistema) mezclada hacia `CABLE Input` junto con la voz TTS, manteniendo **Escucharme (audífonos)** sin eco.
+  - Botón **Silenciar micro / Micro silenciado** en la interfaz para cortar únicamente el micrófono físico dejando pasar el texto hablado por VB-Cable.
+  - Medidor visual en tiempo real (**altímetro** verde → amarillo → rojo `¡Alto!`) debajo del selector de micrófono mediante `GET /api/microfono/nivel` y fila **Puente de micrófono** en el Panel de estado.
+  - Motor opcional **Qwen3-TTS 0.6B** aislado en `.venv-qwen` (`_qwen_worker.py`, `instalar_qwen.bat`, FlashAttention 2 opcional, caché de `create_voice_clone_prompt`, división de textos largos por oraciones, modo **ICL** con `.txt` editable desde la interfaz mediante `POST /api/qwen/ref-text`, y protección `x_vector_only` + `max_new_tokens` para palabras cortas).
+  - Instalación/desinstalación opcional de Qwen3-TTS integrada en el Panel de estado (`/api/qwen/instalar`, `/api/qwen/progreso`, `/api/qwen/guardar-instalador`, `/api/qwen/desinstalar`).
 
 ### Changed
-- Buffer del mezclador estabilizado (`_BLOQUE_FRAMES = 1024`, `_LATENCIA_STREAM = 0.06`, cola acotada a ~120 ms) y eliminación del control de **Velocidad** en la UI (`960x750`), con 56 pruebas automatizadas en verde y `pip-audit` limpio.
+- Interfaz reorganizada en **3 pestañas** (**`TTS`** | **`Qwen3`** | **`Estado`**) con liberación automática de VRAM/RAM del motor inactivo al cambiar de pestaña (`POST /api/motor/modo`) y validación explícita cuando no hay clip seleccionado en `Qwen3`.
+- Retirada de RVC (`rvc.py`, `_rvc_worker.py`, `instalar_rvc.bat`) y del control de **Velocidad**, estabilización del mezclador (`_BLOQUE_FRAMES = 1024`, `_LATENCIA_STREAM = 0.06`, ~120 ms máx.), con **48 pruebas automatizadas (`pytest`)** en verde y `pip-audit` limpio.
 
 ## [0.5.0] - 2026-12-05
 
