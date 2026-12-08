@@ -136,9 +136,21 @@ def reproducir_pcm(
 
     if dispositivo_monitor is None or dispositivo_monitor == dispositivo:
         try:
-            audio_sd.play(datos, samplerate=frecuencia, device=dispositivo)
-            if bloquear:
-                audio_sd.wait()
+            if hasattr(audio_sd, "OutputStream"):
+                if bloquear:
+                    _reproducir_en_stream(
+                        audio_sd, datos, frecuencia, dispositivo, _EVENTO_DETENER
+                    )
+                else:
+                    threading.Thread(
+                        target=_reproducir_en_stream,
+                        args=(audio_sd, datos, frecuencia, dispositivo, _EVENTO_DETENER),
+                        daemon=True,
+                    ).start()
+            else:
+                audio_sd.play(datos, samplerate=frecuencia, device=dispositivo)
+                if bloquear:
+                    audio_sd.wait()
         except error_portaudio as exc:
             raise ErrorReproduccion(f"No se pudo reproducir el audio: {exc}") from exc
         return
@@ -166,4 +178,3 @@ def reproducir_pcm(
 def detener_reproduccion() -> None:
     """Detiene cualquier reproducción en curso (principal y monitoreo)."""
     _EVENTO_DETENER.set()
-    _obtener_sd().stop()
