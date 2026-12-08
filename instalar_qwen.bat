@@ -23,20 +23,9 @@ if errorlevel 1 (
 python -m venv .venv-qwen
 ".venv-qwen\Scripts\python.exe" -m pip install --upgrade pip -q
 ".venv-qwen\Scripts\pip.exe" install torch==2.6.0 torchaudio==2.6.0 --extra-index-url https://download.pytorch.org/whl/cu124
-".venv-qwen\Scripts\pip.exe" install -U qwen-tts soundfile
+".venv-qwen\Scripts\pip.exe" install faster-qwen3-tts "transformers==5.15.1" soundfile
 
 echo.
-echo Intentando instalar FlashAttention 2 (acelerador opcional para NVIDIA RTX)...
-".venv-qwen\Scripts\python.exe" -c "from huggingface_hub import hf_hub_download; print(hf_hub_download('lldacing/flash-attention-windows-wheel', 'flash_attn-2.7.4+cu124torch2.6.0cxx11abiFALSE-cp311-cp311-win_amd64.whl'))" > "%TEMP%\fa_whl.txt" 2>nul
-set /p FA_WHL=<"%TEMP%\fa_whl.txt"
-del "%TEMP%\fa_whl.txt" 2>nul
-if defined FA_WHL (
-    ".venv-qwen\Scripts\pip.exe" install "%FA_WHL%"
-) else (
-    echo [AVISO] No se pudo descargar flash-attn; se usara PyTorch SDPA estandar.
-)
-
-echo.
-echo [OK] Soporte Qwen3-TTS instalado en: %~dp0.venv-qwen
+echo [OK] Soporte Qwen3-TTS (rapido con CUDA Graphs) instalado en: %~dp0.venv-qwen
 echo Reinicia VozChat y pulsa "Revisar de nuevo" en la pestana Estado.
 pause

@@ -194,6 +194,9 @@ def ejecutar_diagnostico(
     qwen_ok = bool(info_qwen.get("disponible", False))
     qwen_ruta = str(info_qwen.get("ruta_instalacion", ".venv-qwen"))
     qwen_voces = list(info_qwen.get("voces", [])) if isinstance(info_qwen.get("voces"), list) else []
+    gpu_info = info_qwen.get("gpu") if isinstance(info_qwen.get("gpu"), dict) else {}
+    gpu_msg = str(gpu_info.get("mensaje", "")).strip()
+    sufijo_gpu = f" · GPU: {gpu_msg}" if gpu_msg else ""
 
     if qwen_ok and qwen_voces:
         items.append(
@@ -201,7 +204,7 @@ def ejecutar_diagnostico(
                 id="qwen",
                 titulo="Voces clonadas (Qwen3-TTS)",
                 estado="verde",
-                mensaje=f"{len(qwen_voces)} clip(s) listos. Carpeta Qwen3: {qwen_ruta}",
+                mensaje=f"{len(qwen_voces)} clip(s) listos. Carpeta Qwen3: {qwen_ruta}{sufijo_gpu}",
                 accion="desinstalar_qwen",
             )
         )
@@ -211,7 +214,7 @@ def ejecutar_diagnostico(
                 id="qwen",
                 titulo="Voces clonadas (Qwen3-TTS)",
                 estado="info",
-                mensaje=f"Qwen3 instalado en {qwen_ruta}; agrega un clip .wav/.mp3 en voces/.",
+                mensaje=f"Qwen3 instalado en {qwen_ruta}; agrega un clip .wav/.mp3 en voces/.{sufijo_gpu}",
                 accion="desinstalar_qwen",
             )
         )
@@ -223,7 +226,7 @@ def ejecutar_diagnostico(
                 estado="amarillo",
                 mensaje=(
                     "Qwen3-TTS no instalado (opcional). Instala aquí o descarga instalar_qwen.bat "
-                    f"junto a VozChat; se guardará en: {qwen_ruta}"
+                    f"junto a VozChat; se guardará en: {qwen_ruta}{sufijo_gpu}"
                 ),
                 accion="descargar_qwen_bat",
                 url="/api/qwen/descargar-instalador",
