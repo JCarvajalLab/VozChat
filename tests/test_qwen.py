@@ -1,5 +1,9 @@
 """Pruebas unitarias y de integración para síntesis Zero-Shot Qwen3-TTS."""
 
+import threading
+import time
+from types import SimpleNamespace
+
 import numpy as np
 
 from tests.test_servidor import _crear_cliente
@@ -40,8 +44,10 @@ def test_servidor_configura_y_usa_qwen_con_cache_y_modo(monkeypatch, tmp_path):
     )
     llamadas = []
 
-    def fake_sintetizar_qwen(texto, nombre_voz, directorio=None, idioma="Spanish"):
-        llamadas.append((texto, nombre_voz, idioma))
+    def fake_sintetizar_qwen(
+        texto, nombre_voz, directorio=None, idioma="Spanish", motor="faster"
+    ):
+        llamadas.append((texto, nombre_voz, idioma, motor))
         return AudioGenerado(np.ones(60, dtype=np.float32) * 0.25, 24000)
 
     monkeypatch.setattr(servidor, "sintetizar_qwen", fake_sintetizar_qwen)
@@ -65,12 +71,19 @@ def test_servidor_configura_y_usa_qwen_con_cache_y_modo(monkeypatch, tmp_path):
     assert len(llamadas) == 1
 
     detenidos = []
+    precalentados = []
     monkeypatch.setattr(servidor, "detener_worker_qwen", lambda: detenidos.append("qwen"))
+    monkeypatch.setattr(
+        servidor,
+        "precalentar_worker_qwen",
+        lambda d=None, motor="faster": precalentados.append((d, motor)),
+    )
 
     r_qwen_modo = client.post("/api/motor/modo", json={"modo": "qwen"}, headers=headers)
     assert r_qwen_modo.status_code == 200
     assert r_qwen_modo.json()["modo"] == "qwen"
     assert detenidos == []
+    assert len(precalentados) == 1
 
     # En modo qwen sin clip seleccionado debe rechazar con 400
     estado.voz_qwen = None
@@ -212,6 +225,224 @@ def test_helpers_anti_alucinacion_qwen():
     assert calcular_max_new_tokens("espera.") == 47
     assert calcular_max_new_tokens("x") == 36
     assert calcular_max_new_tokens("a" * 400) == 512
+
+
+def test_detectar_gpu_vram_clasifica_modos(monkeypatch):
+    def fake_run(salida: str, rc: int = 0):
+        return lambda *a, **kw: SimpleNamespace(returncode=rc, stdout=salida, stderr="")
+
+    monkeypatch.setattr(qwen.subprocess, "run", fake_run("NVIDIA GeForce RTX 3060, 12288\n"))
+    g12 = qwen.detectar_gpu_vram(forzar=True)
+    assert g12["disponible"] is True
+    assert g12["vram_gb"] == 12.0
+    assert g12["recomendacion"] == "faster"
+
+    monkeypatch.setattr(qwen.subprocess, "run", fake_run("NVIDIA GeForce RTX 3050, 4096\n"))
+    g4 = qwen.detectar_gpu_vram(forzar=True)
+    assert g4["recomendacion"] == "standard"
+
+    monkeypatch.setattr(qwen.subprocess, "run", fake_run("", rc=1))
+    g0 = qwen.detectar_gpu_vram(forzar=True)
+    assert g0["disponible"] is False
+    assert g0["recomendacion"] == "tts"
+
+
+def test_servidor_qwen_encola_audio_completo_continuo_y_guarda_cache(monkeypatch, tmp_path):
+    client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
+    estado.limitador.max_por_segundo = 20
+    headers = {"X-VozChat-Token": estado.token}
+    voces_dir = tmp_path / "voces"
+    voces_dir.mkdir(exist_ok=True)
+    (voces_dir / "homero_ref.wav").write_bytes(b"wav")
+    estado.voces_dir = voces_dir
+
+    llamadas = []
+
+    def fake_sintetizar(texto, nombre_voz, directorio=None, idioma="Spanish", motor="faster"):
+        llamadas.append((texto, nombre_voz, idioma, motor))
+        return AudioGenerado(np.ones(100, dtype=np.float32) * 0.3, 24000)
+
+    monkeypatch.setattr(servidor, "sintetizar_qwen", fake_sintetizar)
+    encolados = []
+    monkeypatch.setattr(estado.cola, "encolar", lambda elem: (encolados.append(len(elem.audio.muestras)), len(encolados))[1])
+
+    client.post("/api/config", json={"voz_qwen": "homero_ref"}, headers=headers)
+    h1 = client.post("/api/hablar", json={"texto": "Hola en bloque único"}, headers=headers)
+    assert h1.status_code == 200
+    assert h1.json()["motor"] == "qwen"
+    assert h1.json()["desde_cache"] is False
+    assert encolados == [100]
+
+    encolados.clear()
+    h2 = client.post("/api/hablar", json={"texto": "Hola en bloque único"}, headers=headers)
+    assert h2.status_code == 200
+    assert h2.json()["desde_cache"] is True
+    assert encolados == [100]
+    assert len(llamadas) == 1
+
+
+def test_validar_motor_qwen_por_vram():
+    ok_fast, _ = qwen.validar_motor_qwen("faster", {"disponible": True, "vram_gb": 8.0})
+    ok_std, _ = qwen.validar_motor_qwen("standard", {"disponible": True, "vram_gb": 4.0})
+    fail_fast, msg_fast = qwen.validar_motor_qwen("faster", {"disponible": True, "vram_gb": 4.0})
+    fail_std, msg_std = qwen.validar_motor_qwen("standard", {"disponible": False, "vram_gb": 0.0})
+
+    assert ok_fast is True
+    assert ok_std is True
+    assert fail_fast is False and "6 GB" in msg_fast
+    assert fail_std is False and "4 GB" in msg_std
+
+
+def test_servidor_rechaza_y_cambia_qwen_motor_segun_vram(monkeypatch, tmp_path):
+    client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
+    headers = {"X-VozChat-Token": estado.token}
+    detenidos = []
+    monkeypatch.setattr(servidor, "detener_worker_qwen", lambda: detenidos.append("stop"))
+
+    monkeypatch.setattr(qwen, "detectar_gpu_vram", lambda forzar=False: {"disponible": True, "vram_gb": 4.0})
+    r_fail = client.post("/api/config", json={"qwen_motor": "faster"}, headers=headers)
+    assert r_fail.status_code == 400
+    assert "6 GB" in r_fail.json()["detail"]
+
+    r_std = client.post("/api/config", json={"qwen_motor": "standard"}, headers=headers)
+    assert r_std.status_code == 200
+    assert r_std.json()["config"]["qwen_motor"] == "standard"
+    assert detenidos == ["stop"]
+
+    monkeypatch.setattr(qwen, "detectar_gpu_vram", lambda forzar=False: {"disponible": True, "vram_gb": 8.0})
+    r_fast = client.post("/api/config", json={"qwen_motor": "faster"}, headers=headers)
+    assert r_fast.status_code == 200
+    assert r_fast.json()["config"]["qwen_motor"] == "faster"
+    assert detenidos == ["stop", "stop"]
+
+
+def test_detener_worker_qwen_no_bloquea_con_lock_ocupado(monkeypatch):
+    eventos = []
+
+    class FakeProc:
+        stdin = None
+
+        def kill(self):
+            eventos.append("kill")
+
+        def wait(self, timeout=None):
+            eventos.append(f"wait:{timeout}")
+            return 0
+
+    lock_tomado = threading.Event()
+    liberar_lock = threading.Event()
+
+    def ocupar_worker_lock():
+        with qwen._WORKER_LOCK:
+            lock_tomado.set()
+            liberar_lock.wait(timeout=3)
+
+    hilo = threading.Thread(target=ocupar_worker_lock, daemon=True)
+    hilo.start()
+    assert lock_tomado.wait(timeout=1)
+
+    epoch_inicial = qwen._WORKER_EPOCH
+    monkeypatch.setattr(qwen, "_WORKER_PROC", FakeProc())
+    monkeypatch.setattr(qwen, "_WORKER_MOTOR", "faster")
+
+    try:
+        t0 = time.perf_counter()
+        qwen.detener_worker_qwen()
+        elapsed = time.perf_counter() - t0
+    finally:
+        liberar_lock.set()
+        hilo.join(timeout=2)
+
+    assert elapsed < 1.0
+    assert eventos == ["kill", "wait:2"]
+    assert qwen._WORKER_PROC is None
+    assert qwen._WORKER_MOTOR is None
+    assert qwen._WORKER_EPOCH == epoch_inicial + 1
+
+
+def test_detener_vacio_y_cancelacion_sintesis_descarta_audio(monkeypatch, tmp_path):
+    client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
+    headers = {"X-VozChat-Token": estado.token}
+    voces_dir = tmp_path / "voces"
+    voces_dir.mkdir(exist_ok=True)
+    (voces_dir / "homero_ref.wav").write_bytes(b"wav")
+    estado.voces_dir = voces_dir
+
+    r_vacio = client.post("/api/detener", headers=headers)
+    assert r_vacio.status_code == 200
+    assert r_vacio.json() == {"ok": True, "detenido": False, "cancelo_sintesis": False}
+
+    r_cola = client.get("/api/cola", headers=headers)
+    assert r_cola.status_code == 200
+    assert r_cola.json() == {"pendientes": 0, "reproduciendo": False, "sintetizando": False}
+
+    detenidos = []
+    encolados = []
+    monkeypatch.setattr(servidor, "detener_worker_qwen", lambda: detenidos.append("stop"))
+    monkeypatch.setattr(estado.cola, "encolar", lambda elem: encolados.append(elem) or 1)
+
+    iniciado = threading.Event()
+    continuar = threading.Event()
+
+    def fake_lento(texto, nombre_voz, directorio=None, idioma="Spanish", motor="faster"):
+        iniciado.set()
+        continuar.wait(timeout=3)
+        return AudioGenerado(np.ones(80, dtype=np.float32) * 0.2, 24000)
+
+    monkeypatch.setattr(servidor, "sintetizar_qwen", fake_lento)
+    client.post("/api/config", json={"voz_qwen": "homero_ref"}, headers=headers)
+
+    resultado_hablar = {}
+
+    def llamar_hablar():
+        resp = client.post("/api/hablar", json={"texto": "Frase cancelada"}, headers=headers)
+        resultado_hablar["status"] = resp.status_code
+        resultado_hablar["json"] = resp.json()
+
+    hilo = threading.Thread(target=llamar_hablar, daemon=True)
+    hilo.start()
+    assert iniciado.wait(timeout=2)
+
+    r_cancel = client.post("/api/detener", headers=headers)
+    continuar.set()
+    hilo.join(timeout=3)
+
+    assert r_cancel.status_code == 200
+    assert r_cancel.json()["detenido"] is True
+    assert r_cancel.json()["cancelo_sintesis"] is True
+    assert detenidos == ["stop"]
+    assert resultado_hablar["status"] == 200
+    assert resultado_hablar["json"]["cancelado"] is True
+    assert encolados == []
+
+
+def test_servidor_rechaza_y_no_cachea_silencio_qwen(monkeypatch, tmp_path):
+    client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
+    headers = {"X-VozChat-Token": estado.token}
+    voces_dir = tmp_path / "voces"
+    voces_dir.mkdir(exist_ok=True)
+    (voces_dir / "homero_ref.wav").write_bytes(b"wav")
+    estado.voces_dir = voces_dir
+
+    llamadas = []
+
+    def fake_silencio(texto, nombre_voz, directorio=None, idioma="Spanish", motor="faster"):
+        llamadas.append(texto)
+        return AudioGenerado(np.zeros(2400, dtype=np.float32), 24000)
+
+    monkeypatch.setattr(servidor, "sintetizar_qwen", fake_silencio)
+    client.post("/api/config", json={"voz_qwen": "homero_ref"}, headers=headers)
+
+    r1 = client.post("/api/hablar", json={"texto": "¡D'oh!"}, headers=headers)
+    r2 = client.post("/api/hablar", json={"texto": "¡D'oh!"}, headers=headers)
+    assert r1.status_code == 422
+    assert "silencio" in r1.json()["detail"].lower()
+    assert r2.status_code == 422
+    assert len(llamadas) == 2
+
+
+
+
 
 
 

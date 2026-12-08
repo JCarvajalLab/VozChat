@@ -79,6 +79,16 @@
             autofocus
           ></textarea>
 
+          <div id="synth-progress-wrap" class="synth-progress" aria-live="polite">
+            <div class="synth-progress-top">
+              <span id="synth-progress-label" class="synth-progress-label">Listo para hablar</span>
+              <span id="synth-progress-stats" class="synth-progress-stats">0% · 0.0 s</span>
+            </div>
+            <div class="meter-track synth-progress-track" aria-hidden="true">
+              <div id="synth-progress-fill" class="meter-fill"></div>
+            </div>
+          </div>
+
           <div id="barra-ortografia" class="spell-bar hidden" aria-live="polite"></div>
 
           <div class="composer-footer">
@@ -219,8 +229,76 @@
         <span id="meter-valor" class="meter-value">0%</span>
       </div>
 
+      <div id="vram-panel" class="vram-panel">
+        <div class="vram-header">
+          <span class="vram-title">GPU y selector de motor</span>
+          <span id="vram-resumen" class="vram-badge">Detectando GPU...</span>
+        </div>
+
+        <div class="vram-scale" aria-label="VRAM disponible de 0 a 12 GB">
+          <div class="vram-bar-track">
+            <div id="vram-bar-fill" class="vram-bar-fill"></div>
+            <span class="vram-marker" style="left: 25%"></span>
+            <span class="vram-marker" style="left: 33.33%"></span>
+            <span class="vram-marker" style="left: 50%"></span>
+            <span class="vram-marker" style="left: 66.67%"></span>
+          </div>
+          <div class="vram-ticks" aria-hidden="true">
+            <span class="vram-tick" style="left: 0%">0 GB</span>
+            <span class="vram-tick" style="left: 25%">3 GB</span>
+            <span class="vram-tick" style="left: 33.33%">4 GB</span>
+            <span class="vram-tick" style="left: 50%">6 GB</span>
+            <span class="vram-tick" style="left: 66.67%">8 GB</span>
+            <span class="vram-tick vram-tick-end">12 GB</span>
+          </div>
+        </div>
+
+        <div class="motor-grid" role="group" aria-label="Selector de motor de voz">
+          <button id="card-motor-tts" type="button" class="motor-card">
+            <div class="motor-card-top">
+              <span class="motor-card-title">TTS</span>
+              <span id="badge-motor-tts" class="motor-card-badge">Disponible</span>
+            </div>
+            <span class="motor-card-meta">No requiere GPU · ~0.5 s</span>
+          </button>
+
+          <button id="card-motor-qwen-std" type="button" class="motor-card">
+            <div class="motor-card-top">
+              <span class="motor-card-title">Qwen3 Estándar</span>
+              <span id="badge-motor-qwen-std" class="motor-card-badge">Mín. 4 GB</span>
+            </div>
+            <span class="motor-card-meta">Mín. 4 GB VRAM · ~10–25 s</span>
+          </button>
+
+          <button id="card-motor-qwen-fast" type="button" class="motor-card">
+            <div class="motor-card-top">
+              <span class="motor-card-title">Qwen3 Rápido</span>
+              <span id="badge-motor-qwen-fast" class="motor-card-badge">Mín. 6 GB</span>
+            </div>
+            <span class="motor-card-meta">Mín. 6 GB VRAM · ~1–3 s</span>
+          </button>
+        </div>
+      </div>
+
       <ul id="lista-diagnostico" class="diag-list"></ul>
     </section>
+  </div>
+
+  <div
+    id="modal-motor"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modal-motor-titulo"
+  >
+    <div class="modal-card">
+      <h2 id="modal-motor-titulo" class="modal-title">¿Cambiar de motor?</h2>
+      <p id="modal-motor-texto" class="modal-text"></p>
+      <div class="modal-actions">
+        <button id="btn-modal-cancelar" class="btn btn-secondary btn-sm" type="button">Cancelar</button>
+        <button id="btn-modal-confirmar" class="btn btn-primary btn-sm" type="button">Sí, cambiar</button>
+      </div>
+    </div>
   </div>
 
   <script src="/static/app.js"></script>

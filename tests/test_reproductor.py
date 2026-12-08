@@ -51,3 +51,34 @@ def test_reproducir_pcm_envuelve_error_portaudio(monkeypatch):
 
     with pytest.raises(reproductor.ErrorReproduccion, match="No se pudo reproducir"):
         reproductor.reproducir_pcm(np.ones(10, dtype=np.float32), frecuencia=24000)
+
+
+def test_detener_reproduccion_usa_evento_sin_sd_stop(monkeypatch):
+    stop_llamado = []
+    streams = []
+
+    class FakeStream:
+        def __init__(self, **kwargs):
+            streams.append(kwargs)
+            self.finished_callback = kwargs.get("finished_callback")
+
+        def __enter__(self):
+            reproductor.detener_reproduccion()
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    fake_sd = SimpleNamespace(
+        OutputStream=FakeStream,
+        query_devices=lambda _dev: {"default_samplerate": 24000},
+        stop=lambda: stop_llamado.append(True),
+        PortAudioError=_FakePortAudioError,
+    )
+    monkeypatch.setattr(reproductor, "sd", fake_sd)
+
+    reproductor.reproducir_pcm(np.ones(10, dtype=np.float32), frecuencia=24000, dispositivo=2)
+
+    assert len(streams) == 1
+    assert stop_llamado == []
+    assert reproductor._EVENTO_DETENER.is_set() is True

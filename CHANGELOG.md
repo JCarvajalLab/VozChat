@@ -5,6 +5,24 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-08
+
+### Added
+- **Aceleración Qwen3-TTS y selector por VRAM (`vozchat/tts/qwen.py`, `vozchat/tts/_qwen_worker.py`, `instalar_qwen.bat`):**
+  - Integración de `faster-qwen3-tts` (CUDA Graphs) con modo dual `--engine faster` / `--engine standard` en `.venv-qwen` y precalentamiento en segundo plano al activar la pestaña **Qwen3**.
+  - Detector de GPU NVIDIA y VRAM (`detectar_gpu_vram`, `validar_motor_qwen`) con recomendación en UI y validación en `POST /api/config`.
+  - Panel visual de VRAM (`0`–`12 GB` con marcas en `3`, `4`, `6`, `8` y `12 GB`) y 3 tarjetas seleccionables (**TTS**, **Qwen3 Estándar** mín. `4 GB`, **Qwen3 Rápido** mín. `6 GB`) con bloqueo automático según VRAM disponible y modal de confirmación (`#modal-motor`).
+- **Barra de progreso y cancelación real (`vozchat/servidor.py`, `vozchat/web/`):**
+  - Barra fija bajo el cuadro de texto con porcentaje estimado, cronómetro en vivo y seguimiento de reproducción vía `GET /api/cola` hasta mostrar `Listo (X.X s).`.
+  - Cancelación inmediata de síntesis en curso al pulsar **Detener** (`hablar_epoch` + detención de worker), descartando audio cancelado sin añadirlo a cola ni historial.
+
+### Fixed
+- Estabilidad global de `faster-qwen3-tts` (`temperature=0.45`, `top_p=0.85`, `repetition_penalty=1.1`, `non_streaming_mode=True`) para evitar alucinaciones de sílabas extra en frases cortas.
+- Cierre inmediato sin bloqueos ni condiciones de carrera en `detener_worker_qwen()` (`_STATE_LOCK` + `_WORKER_EPOCH` + `to_thread.run_sync` en `servidor.py`).
+- Prevención de cierre inesperado de PortAudio en `vozchat/audio/reproductor.py` usando `OutputStream` propio y `_EVENTO_DETENER` en lugar de `sd.stop()` entre hilos cuando el monitor está desactivado.
+- Rechazo sin guardado en caché de audios silenciosos generados por Qwen3 (`HTTP 422`), mensaje preciso `"No hay audio reproduciéndose."` al detener en vacío, y corrección de altura/scroll en `vozchat/web/styles.css`.
+- Suite ampliada a **56 pruebas (`pytest`)** en verde.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added
