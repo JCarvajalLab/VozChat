@@ -3,6 +3,10 @@
   const token = tokenMeta ? tokenMeta.getAttribute("content") : "";
 
   const textoInput = document.getElementById("texto-input");
+  const synthProgressWrap = document.getElementById("synth-progress-wrap");
+  const synthProgressLabel = document.getElementById("synth-progress-label");
+  const synthProgressStats = document.getElementById("synth-progress-stats");
+  const synthProgressFill = document.getElementById("synth-progress-fill");
   const barraOrtografia = document.getElementById("barra-ortografia");
   const contador = document.getElementById("contador-caracteres");
   const badgeCola = document.getElementById("badge-cola");
@@ -60,12 +64,61 @@
   const estadoPillDot = document.getElementById("estado-pill-dot");
   const estadoPillTexto = document.getElementById("estado-pill-texto");
   const panelEstado = document.getElementById("panel-estado");
+  const vramResumen = document.getElementById("vram-resumen");
+  const vramBarFill = document.getElementById("vram-bar-fill");
+  const cardMotorTts = document.getElementById("card-motor-tts");
+  const cardMotorQwenStd = document.getElementById("card-motor-qwen-std");
+  const cardMotorQwenFast = document.getElementById("card-motor-qwen-fast");
+  const badgeMotorTts = document.getElementById("badge-motor-tts");
+  const badgeMotorQwenStd = document.getElementById("badge-motor-qwen-std");
+  const badgeMotorQwenFast = document.getElementById("badge-motor-qwen-fast");
+  const modalMotor = document.getElementById("modal-motor");
+  const modalMotorTitulo = document.getElementById("modal-motor-titulo");
+  const modalMotorTexto = document.getElementById("modal-motor-texto");
+  const btnModalCancelar = document.getElementById("btn-modal-cancelar");
+  const btnModalConfirmar = document.getElementById("btn-modal-confirmar");
 
   let modoActual = "tts";
+  let qwenMotorActual = "faster";
   let vistaActual = "tts";
   let modoInicialSincronizado = false;
+  let cambiandoMotor = false;
   let qwenRefTexts = {};
   let editandoRefQwen = false;
+
+  function confirmarCambioMotor(titulo, mensaje) {
+    if (!modalMotor || !modalMotorTitulo || !modalMotorTexto || !btnModalCancelar || !btnModalConfirmar) {
+      return Promise.resolve(true);
+    }
+    return new Promise((resolve) => {
+      modalMotorTitulo.textContent = titulo;
+      modalMotorTexto.textContent = mensaje;
+      modalMotor.classList.remove("hidden");
+
+      const limpiar = (aceptado) => {
+        modalMotor.classList.add("hidden");
+        btnModalConfirmar.removeEventListener("click", onConfirmar);
+        btnModalCancelar.removeEventListener("click", onCancelar);
+        modalMotor.removeEventListener("click", onBackdrop);
+        document.removeEventListener("keydown", onKeydown);
+        resolve(aceptado);
+      };
+      const onConfirmar = () => limpiar(true);
+      const onCancelar = () => limpiar(false);
+      const onBackdrop = (ev) => {
+        if (ev.target === modalMotor) limpiar(false);
+      };
+      const onKeydown = (ev) => {
+        if (ev.key === "Escape") limpiar(false);
+      };
+
+      btnModalConfirmar.addEventListener("click", onConfirmar);
+      btnModalCancelar.addEventListener("click", onCancelar);
+      modalMotor.addEventListener("click", onBackdrop);
+      document.addEventListener("keydown", onKeydown);
+      btnModalConfirmar.focus();
+    });
+  }
 
   function cambiarVista(vista) {
     vistaActual = vista;
@@ -90,10 +143,26 @@
   }
 
   async function seleccionarModo(modo) {
-    cambiarVista(modo);
-    if (modo === modoActual) {
+    if (cambiandoMotor) {
       return;
     }
+    if (modo === modoActual) {
+      cambiarVista(modo);
+      return;
+    }
+    if (modoActual === "qwen" && modo === "tts") {
+      const ok = await confirmarCambioMotor(
+        "¿Cambiar a TTS?",
+        "Se detendrá el proceso de Qwen3-TTS y se liberará la memoria VRAM de la GPU."
+      );
+      if (!ok) {
+        return;
+      }
+    }
+
+    cambiandoMotor = true;
+    cambiarVista(modo);
+    const modoAnterior = modoActual;
     modoActual = modo;
     try {
       await api("/api/motor/modo", {
@@ -105,7 +174,6 @@
           method: "POST",
           body: JSON.stringify({ voz_qwen: selectQwen.value }),
         });
-        await cargarEstado(false);
       }
       const etiquetas = {
         tts: "Modo TTS activo (Qwen3 liberado de memoria).",
@@ -113,7 +181,11 @@
       };
       mostrarFeedback(etiquetas[modo] || "");
     } catch (err) {
+      modoActual = modoAnterior;
       mostrarFeedback(err.message, true);
+    } finally {
+      cambiandoMotor = false;
+      await cargarEstado(false).catch(() => {});
     }
   }
 
@@ -124,6 +196,92 @@
   let timerNivelMic = null;
   let timerOrtografia = null;
   let reqOrtografiaId = 0;
+  let hablarAbortController = null;
+  let timerProgresoSintesis = null;
+  let timerPollingCola = null;
+  let timerOcultarProgreso = null;
+  const ultimoTiempoMotor = {
+    tts: 0.7,
+    standard: 14.0,
+    faster: 2.5,
+  };
+
+  function claveMotorEstimacion() {
+    if (modoActual !== "qwen") return "tts";
+    return qwenMotorActual === "standard" ? "standard" : "faster";
+  }
+
+  function ocultarBarraProgreso() {
+    clearInterval(timerProgresoSintesis);
+    timerProgresoSintesis = null;
+    clearTimeout(timerOcultarProgreso);
+    timerOcultarProgreso = null;
+    if (synthProgressLabel) synthProgressLabel.textContent = "Listo para hablar";
+    if (synthProgressStats) synthProgressStats.textContent = "0% · 0.0 s";
+    if (synthProgressFill) synthProgressFill.style.width = "0%";
+  }
+
+  function iniciarBarraProgreso() {
+    if (!synthProgressWrap || !synthProgressFill || !synthProgressLabel || !synthProgressStats) {
+      return;
+    }
+    clearInterval(timerProgresoSintesis);
+    clearTimeout(timerOcultarProgreso);
+    const t0 = performance.now();
+    const est = ultimoTiempoMotor[claveMotorEstimacion()] || 2.0;
+
+    synthProgressLabel.textContent = modoActual === "qwen"
+      ? `Generando voz (${qwenMotorActual === "standard" ? "Qwen3 Estándar" : "Qwen3 Rápido"})...`
+      : "Generando voz (TTS)...";
+    synthProgressFill.style.width = "4%";
+    synthProgressStats.textContent = "4% · 0.0 s";
+
+    timerProgresoSintesis = setInterval(() => {
+      const elapsed = (performance.now() - t0) / 1000;
+      const pct = Math.max(
+        4,
+        Math.min(95, Math.round((1 - Math.exp(-elapsed / Math.max(0.35, est * 0.55))) * 96))
+      );
+      synthProgressFill.style.width = `${pct}%`;
+      synthProgressStats.textContent = `${pct}% · ${elapsed.toFixed(1)} s`;
+    }, 80);
+  }
+
+  function finalizarBarraProgreso(label, pct, stats, autoOcultarMs = 0) {
+    clearInterval(timerProgresoSintesis);
+    timerProgresoSintesis = null;
+    clearTimeout(timerOcultarProgreso);
+    if (!synthProgressWrap || !synthProgressFill || !synthProgressLabel || !synthProgressStats) {
+      return;
+    }
+    synthProgressLabel.textContent = label;
+    synthProgressFill.style.width = `${pct}%`;
+    synthProgressStats.textContent = stats;
+    if (autoOcultarMs > 0) {
+      timerOcultarProgreso = setTimeout(() => {
+        ocultarBarraProgreso();
+      }, autoOcultarMs);
+    }
+  }
+
+  function iniciarPollingCola(tiempoTexto) {
+    clearInterval(timerPollingCola);
+    timerPollingCola = setInterval(async () => {
+      try {
+        const res = await api("/api/cola");
+        actualizarColaBadge(res.pendientes || 0);
+        if (!res.reproduciendo && (res.pendientes || 0) === 0 && !res.sintetizando) {
+          clearInterval(timerPollingCola);
+          timerPollingCola = null;
+          mostrarFeedback(`Listo (${tiempoTexto} s).`);
+          finalizarBarraProgreso("Completado", 100, `100% · ${tiempoTexto} s`, 0);
+        }
+      } catch {
+        clearInterval(timerPollingCola);
+        timerPollingCola = null;
+      }
+    }, 250);
+  }
 
   function ocultarOrtografia() {
     reqOrtografiaId += 1;
@@ -544,6 +702,63 @@
     }
   }
 
+  function renderVramPanel(qwenInfo, config) {
+    if (!vramResumen || !vramBarFill) return;
+    const gpu = (qwenInfo && qwenInfo.gpu) || {};
+    const vram = Number(gpu.vram_gb || 0);
+    const qwenOk = Boolean(qwenInfo && qwenInfo.disponible);
+
+    vramResumen.textContent = gpu.disponible && gpu.nombre
+      ? `${gpu.nombre} · ${vram.toFixed(1)} GB VRAM`
+      : "Sin GPU NVIDIA · 0.0 GB VRAM";
+
+    const pct = Math.max(0, Math.min(100, (vram / 12) * 100));
+    vramBarFill.style.width = `${pct.toFixed(1)}%`;
+    vramBarFill.classList.toggle("vram-bajo", vram < 4);
+    vramBarFill.classList.toggle("vram-medio", vram >= 4 && vram < 6);
+
+    const modoQwen = Boolean(config && config.modo_motor === "qwen");
+    const qwenMotor = (config && config.qwen_motor) || "faster";
+    qwenMotorActual = qwenMotor;
+
+    if (cardMotorTts && badgeMotorTts) {
+      const activoTts = !modoQwen;
+      cardMotorTts.disabled = false;
+      cardMotorTts.classList.toggle("active", activoTts);
+      badgeMotorTts.textContent = activoTts ? "Activo" : "Disponible";
+    }
+
+    if (cardMotorQwenStd && badgeMotorQwenStd) {
+      const permStd = vram >= 4;
+      const activoStd = modoQwen && qwenMotor === "standard";
+      cardMotorQwenStd.disabled = !permStd;
+      cardMotorQwenStd.classList.toggle("locked", !permStd);
+      cardMotorQwenStd.classList.toggle("active", activoStd);
+      badgeMotorQwenStd.textContent = !permStd
+        ? "Requiere 4 GB"
+        : activoStd
+          ? "Activo"
+          : !qwenOk
+            ? "Sin instalar"
+            : "Disponible";
+    }
+
+    if (cardMotorQwenFast && badgeMotorQwenFast) {
+      const permFast = vram >= 6;
+      const activoFast = modoQwen && qwenMotor === "faster";
+      cardMotorQwenFast.disabled = !permFast;
+      cardMotorQwenFast.classList.toggle("locked", !permFast);
+      cardMotorQwenFast.classList.toggle("active", activoFast);
+      badgeMotorQwenFast.textContent = !permFast
+        ? "Requiere 6 GB"
+        : activoFast
+          ? "Activo"
+          : !qwenOk
+            ? "Sin instalar"
+            : "Disponible";
+    }
+  }
+
   function renderQwen(config, qwenInfo) {
     const qwenActivo = config.voz_qwen;
     const vocesQwen = (qwenInfo && qwenInfo.voces) || [];
@@ -572,9 +787,10 @@
 
     if (qwenHint) {
       const qwenOk = Boolean(qwenInfo && qwenInfo.disponible);
+      const gpuMsg = qwenInfo && qwenInfo.gpu && qwenInfo.gpu.mensaje ? ` · ${qwenInfo.gpu.mensaje}` : "";
       qwenHint.textContent = qwenOk
-        ? "Usa un clip limpio de 3–15 s (.wav o .mp3) en voces/."
-        : "Qwen3-TTS no está instalado (instálalo desde la pestaña Estado).";
+        ? `Usa un clip limpio de 3–15 s (.wav o .mp3) en voces/${gpuMsg}.`
+        : `Qwen3-TTS no está instalado (instálalo desde la pestaña Estado)${gpuMsg}.`;
     }
 
     selectVoz.disabled = false;
@@ -732,6 +948,7 @@
       data.config.microfono_silenciado
     );
     renderQwen(data.config, data.qwen);
+    renderVramPanel(data.qwen, data.config);
     renderDiagnostico(data.diagnostico);
     renderHistorial(data.historial);
     if (selectVoz.options.length === 0) {
@@ -749,24 +966,57 @@
       mostrarFeedback("Escribe un mensaje antes de hablar.", true);
       return;
     }
+
+    if (hablarAbortController) {
+      hablarAbortController.abort();
+    }
+    const controller = new AbortController();
+    hablarAbortController = controller;
+    const inicioMs = performance.now();
+    clearInterval(timerPollingCola);
+    timerPollingCola = null;
+    iniciarBarraProgreso();
+
     try {
       mostrarFeedback("Preparando voz...");
       const data = await api("/api/hablar", {
         method: "POST",
         body: JSON.stringify({ texto }),
+        signal: controller.signal,
       });
+      if (controller.signal.aborted || data.cancelado) {
+        return;
+      }
       if (textoOpcional === null) {
         textoInput.value = "";
         actualizarContador();
         ocultarOrtografia();
       }
+      const tiempoS = typeof data.tiempo_s === "number"
+        ? data.tiempo_s
+        : (performance.now() - inicioMs) / 1000;
+      if (!data.desde_cache && tiempoS > 0.05) {
+        ultimoTiempoMotor[claveMotorEstimacion()] = tiempoS;
+      }
+      const tiempoTexto = tiempoS.toFixed(1);
+
       renderHistorial(data.historial);
       actualizarColaBadge(data.pendientes || 0);
       const origen = data.desde_cache ? " (caché)" : "";
       const motor = data.motor === "piper" ? " [Piper offline]" : "";
-      mostrarFeedback(`Reproduciendo${motor}${origen}.`);
+      mostrarFeedback(`Reproduciendo${motor}${origen} (${tiempoTexto} s)...`);
+      finalizarBarraProgreso("Reproduciendo...", 100, `100% · ${tiempoTexto} s`, 0);
+      iniciarPollingCola(tiempoTexto);
     } catch (err) {
+      if (err && err.name === "AbortError") {
+        return;
+      }
+      ocultarBarraProgreso();
       mostrarFeedback(err.message, true);
+    } finally {
+      if (hablarAbortController === controller) {
+        hablarAbortController = null;
+      }
     }
   }
 
@@ -783,9 +1033,29 @@
 
   btnHablar.addEventListener("click", () => enviarTexto());
   btnDetener.addEventListener("click", async () => {
-    await api("/api/detener", { method: "POST" });
-    actualizarColaBadge(0);
-    mostrarFeedback("Reproducción y cola detenidas.");
+    if (hablarAbortController) {
+      hablarAbortController.abort();
+      hablarAbortController = null;
+    }
+    clearInterval(timerPollingCola);
+    timerPollingCola = null;
+    try {
+      const res = await api("/api/detener", { method: "POST" });
+      actualizarColaBadge(0);
+      if (res.cancelo_sintesis) {
+        finalizarBarraProgreso("Generación cancelada", 0, "Cancelado", 1400);
+        mostrarFeedback("Generación cancelada.");
+      } else if (res.detenido) {
+        ocultarBarraProgreso();
+        mostrarFeedback("Reproducción y cola detenidas.");
+      } else {
+        ocultarBarraProgreso();
+        mostrarFeedback("No hay audio reproduciéndose.");
+      }
+    } catch (err) {
+      ocultarBarraProgreso();
+      mostrarFeedback(err.message, true);
+    }
   });
 
   btnEditarFrases.addEventListener("click", () => {
@@ -990,6 +1260,87 @@
       btnRevisar.textContent = "Revisar de nuevo";
     }
   });
+  async function seleccionarMotorDesdePanel(modo, qwenMotor = null) {
+    if (cambiandoMotor) {
+      return;
+    }
+    if (modo === "tts" && modoActual === "tts") {
+      return;
+    }
+    if (modo === "qwen" && modoActual === "qwen" && qwenMotor === qwenMotorActual) {
+      return;
+    }
+
+    const titulos = {
+      tts: "¿Cambiar a TTS?",
+      standard: "¿Cambiar a Qwen3 Estándar?",
+      faster: "¿Cambiar a Qwen3 Rápido?",
+    };
+    const mensajes = {
+      tts: "Se detendrá el motor Qwen3 actual y se liberará la VRAM ocupada en tu GPU.",
+      standard: "Esto detendrá el motor actual y cargará Qwen3 Estándar en tu GPU (puede tardar ~15 s).",
+      faster: "Esto detendrá el motor actual y cargará Qwen3 Rápido con CUDA Graphs en tu GPU (puede tardar ~20 s).",
+    };
+    const clave = qwenMotor || modo;
+    const confirmado = await confirmarCambioMotor(
+      titulos[clave] || "¿Cambiar de motor?",
+      mensajes[clave] || "¿Estás seguro de que quieres cambiar el motor de voz?"
+    );
+    if (!confirmado) {
+      return;
+    }
+
+    cambiandoMotor = true;
+    for (const card of [cardMotorTts, cardMotorQwenStd, cardMotorQwenFast]) {
+      if (card) card.disabled = true;
+    }
+    mostrarDiagFeedback("Cambiando motor...");
+
+    try {
+      if (qwenMotor) {
+        await api("/api/config", {
+          method: "POST",
+          body: JSON.stringify({ qwen_motor: qwenMotor }),
+        });
+      }
+      await api("/api/motor/modo", {
+        method: "POST",
+        body: JSON.stringify({ modo }),
+      });
+      modoActual = modo;
+      if (qwenMotor) {
+        qwenMotorActual = qwenMotor;
+      }
+      if (modo === "qwen" && selectQwen.value) {
+        await api("/api/config", {
+          method: "POST",
+          body: JSON.stringify({ voz_qwen: selectQwen.value }),
+        });
+      }
+      const etiquetas = {
+        tts: "Motor activo: TTS (sin GPU).",
+        standard: "Motor activo: Qwen3 Estándar (mín. 4 GB VRAM).",
+        faster: "Motor activo: Qwen3 Rápido (CUDA Graphs, mín. 6 GB VRAM).",
+      };
+      mostrarDiagFeedback(etiquetas[clave] || "Motor actualizado.");
+    } catch (err) {
+      mostrarDiagFeedback(err.message, true);
+    } finally {
+      cambiandoMotor = false;
+      await cargarEstado(false).catch(() => {});
+    }
+  }
+
+  if (cardMotorTts) {
+    cardMotorTts.addEventListener("click", () => seleccionarMotorDesdePanel("tts"));
+  }
+  if (cardMotorQwenStd) {
+    cardMotorQwenStd.addEventListener("click", () => seleccionarMotorDesdePanel("qwen", "standard"));
+  }
+  if (cardMotorQwenFast) {
+    cardMotorQwenFast.addEventListener("click", () => seleccionarMotorDesdePanel("qwen", "faster"));
+  }
+
   tabTts.addEventListener("click", () => seleccionarModo("tts"));
   tabQwen.addEventListener("click", () => seleccionarModo("qwen"));
   tabEstado.addEventListener("click", () => cambiarVista("estado"));
