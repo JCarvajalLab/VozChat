@@ -7,12 +7,11 @@
 
 ## 1. Estado actual
 
-- **Versión actual:** `v1.2.1` (Normalización y volumen en vivo + mejoras UX/accesibilidad `37/40`) en `feature/ux-accesibilidad` para PR hacia `develop`.
-- **Repositorio:** `JCarvajalLab/VozChat` (público, licencia MIT, releases publicados hasta `v1.0.0`, `v1.2.0` integrado en `develop`).
+- **Versión actual:** `v1.2.1` (Normalización y volumen en vivo + mejoras UX/accesibilidad `37/40`) integrada en `develop`.
+- **Repositorio:** `JCarvajalLab/VozChat` (público, licencia MIT, releases publicados hasta `v1.0.0`, `v1.2.1` integrado en `develop`).
 - **Ramas activas:**
   - `main` (producción, contiene `v1.0.0`).
-  - `develop` (integración, contiene hasta `v1.2.0`).
-  - `feature/ux-accesibilidad` (normalización/volumen en vivo + auditoría Impeccable Critique `26/40 → 37/40`, accesibilidad y UX para usuarios nuevos).
+  - `develop` (integración, contiene hasta `v1.2.1`).
 - **Qué funciona hoy:**
   - **Puente mezclador Micrófono + TTS (`vozchat/audio/mezclador.py`):** captura micrófono físico (`listar_dispositivos_entrada`, filtrando `CABLE Output` y wrappers como `"Controlador primario de captura de sonido"`) y lo mezcla en vivo con el audio sintetizado hacia `CABLE Input` (`_BLOQUE_FRAMES = 1024`, `_LATENCIA_STREAM = 0.06`, cola acotada a ~120 ms), con botón **Silenciar micro**, altímetro en vivo (`GET /api/microfono/nivel`) y monitoreo sin eco.
   - **Clonación de voz opcional Qwen3-TTS 0.6B (`vozchat/tts/qwen.py`, `_qwen_worker.py`):** worker GPU persistente en `.venv-qwen` con soporte dual `--engine faster` (`faster-qwen3-tts` con CUDA Graphs, mín. `6 GB` VRAM, ~1–3 s por frase) y `--engine standard` (`qwen-tts`, mín. `4 GB` VRAM), precalentamiento en segundo plano, parámetros de estabilidad global (`temperature=0.45`, `top_p=0.85`, `repetition_penalty=1.1`, `non_streaming_mode=True`), caché de `create_voice_clone_prompt`, división por oraciones, modo **ICL** editable desde la UI (`POST /api/qwen/ref-text` → `.txt`), validación de VRAM (`detectar_gpu_vram`, `validar_motor_qwen`) e instalador/desinstalador desde **Estado** (`instalar_qwen.bat`).
@@ -36,10 +35,16 @@
 ## 3. Próximo a realizar
 
 - **Revisión humana (Deo):**
-  - Revisar y mergear el PR de `feature/ux-accesibilidad` → `develop` (y luego `develop` → `main` cuando corresponda liberar).
-- **Siguiente iteración planificada:**
-  1. Instalador Windows (`VozChat-Setup.exe` con Inno Setup y descarga opcional de `.venv-qwen` sin depender de Python preinstalado).
-  2. Selector funcional de idioma (`Español` / `English`) junto con filtro de idioma de voces en `edge-tts` (`Español`, `English`, `Multilingual`, `Todos`: inglés, japonés, portugués, francés, etc., ya que el catálogo global está disponible para todos los usuarios).
+  - Mergear `develop` → `main` cuando corresponda liberar nueva versión pública (`v1.2.1`).
+- **Opciones futuras aprobadas:**
+  1. Instalador Windows (`VozChat-Setup.exe` con Inno Setup y descarga opcional de `.venv-qwen` sin depender de Python preinstalado; limpieza de archivos/caché obsoleta respetando `voces/`).
+  2. Selector funcional de idioma (`Español` / `English`) junto con filtro de idioma de voces en `edge-tts` (`Español`, `English`, `Multilingual`, `Todos`: inglés, japonés, portugués, francés, etc.).
+  3. Panel de sonidos (**Soundboard**): clips `.mp3`/`.wav` configurables con **hotkeys globales** (`F1`–`F6` / `Ctrl+1..4`) y **perfiles** de sonidos.
+  4. **Diccionario de pronunciación personal** (editable, ej. `gg` → `yiyi`, `wtf` → `what the fuck`, apodos).
+  5. Aviso gratuito de nueva versión vía API pública de GitHub Releases (y actualización guiada de `VozChat` / `.venv-qwen` si cambia la versión mínima requerida).
+  6. **Modo compacto / Mini-barra flotante** (prototipo en etapa final para evaluar si se conserva).
+  7. Web de presentación gratuita en **GitHub Pages** + video corto explicativo (sin distribuir clips con copyright).
+- **Descartados:** soporte GPU AMD, modelos 1.7B de emociones/VoiceDesign (alto costo en rendimiento), exportar audio, borrado diario de caché y atenuación/silenciado automático de micrófono (*ducking*).
 
 ---
 
