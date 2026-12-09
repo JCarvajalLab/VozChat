@@ -402,13 +402,20 @@ textarea {
   flex-wrap: nowrap;
   gap: 6px;
   overflow-x: auto;
+  overflow-y: hidden;
   min-width: 0;
   flex: 1;
-  scrollbar-width: none;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
 }
 
 .quick-chips::-webkit-scrollbar {
-  display: none;
+  height: 4px;
+}
+
+.quick-chips::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.32);
+  border-radius: 999px;
 }
 
 .quick-chip {

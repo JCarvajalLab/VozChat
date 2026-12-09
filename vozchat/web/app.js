@@ -1151,7 +1151,21 @@
     if (!nueva) return;
     await guardarFrases([...frasesRapidas, nueva]);
     inputNuevaFrase.value = "";
+    listaFrases.scrollLeft = listaFrases.scrollWidth;
   });
+
+  if (listaFrases) {
+    listaFrases.addEventListener(
+      "wheel",
+      (ev) => {
+        if (ev.deltaY !== 0 && listaFrases.scrollWidth > listaFrases.clientWidth) {
+          ev.preventDefault();
+          listaFrases.scrollLeft += ev.deltaY;
+        }
+      },
+      { passive: false }
+    );
+  }
 
   inputNuevaFrase.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
