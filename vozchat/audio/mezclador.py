@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from collections import deque
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -13,7 +14,7 @@ from vozchat.audio.reproductor import (
     _obtener_sd,
     _preparar_estereo,
     _remuestrear,
-    aplicar_volumen,
+    calcular_factor_volumen,
 )
 
 _BLOQUE_FRAMES = 1024
@@ -50,6 +51,8 @@ class MezcladorMicrofono:
         self._nivel_mic = 0.0
         self._tts_audio: np.ndarray | None = None
         self._tts_pos = 0
+        self._tts_volumen: float = 1.0
+        self._tts_obtener_volumen: Callable[[], float] | None = None
         self._tts_evento: threading.Event | None = None
 
     def esta_activo(self) -> bool:
@@ -143,12 +146,22 @@ class MezcladorMicrofono:
                 fin = inicio + frames
                 trozo_tts = self._tts_audio[inicio:fin]
                 n = len(trozo_tts)
-                if n > 0:
-                    outdata[:n] += trozo_tts
+                vol_actual = (
+                    self._tts_obtener_volumen()
+                    if self._tts_obtener_volumen is not None
+                    else self._tts_volumen
+                )
+                factor = calcular_factor_volumen(vol_actual)
+                if n > 0 and factor > 0.0:
+                    if factor == 1.0:
+                        outdata[:n] += trozo_tts
+                    else:
+                        outdata[:n] += trozo_tts * factor
                 self._tts_pos += n
                 if self._tts_pos >= len(self._tts_audio):
                     self._tts_audio = None
                     self._tts_pos = 0
+                    self._tts_obtener_volumen = None
                     evento_a_notificar = self._tts_evento
                     self._tts_evento = None
 
@@ -268,6 +281,7 @@ class MezcladorMicrofono:
         with self._tts_lock:
             self._tts_audio = None
             self._tts_pos = 0
+            self._tts_obtener_volumen = None
             if self._tts_evento is not None:
                 self._tts_evento.set()
                 self._tts_evento = None
@@ -278,11 +292,12 @@ class MezcladorMicrofono:
         frecuencia: int,
         volumen: float = 1.0,
         evento_detener: threading.Event | None = None,
+        obtener_volumen: Callable[[], float] | None = None,
     ) -> None:
         """Inyecta audio TTS en el stream de salida y bloquea hasta terminar."""
         if muestras is None or len(muestras) == 0:
             return
-        datos = aplicar_volumen(muestras, volumen=volumen)
+        datos = np.asarray(muestras, dtype=np.float32)
         estereo = _preparar_estereo(datos)
         if frecuencia != self._frecuencia_salida and self._frecuencia_salida > 0:
             estereo = _remuestrear(estereo, frecuencia, self._frecuencia_salida)
@@ -291,6 +306,8 @@ class MezcladorMicrofono:
         with self._tts_lock:
             self._tts_audio = estereo
             self._tts_pos = 0
+            self._tts_volumen = max(0.0, min(2.0, float(volumen)))
+            self._tts_obtener_volumen = obtener_volumen
             self._tts_evento = evento
 
         while not evento.is_set() and self.esta_activo():

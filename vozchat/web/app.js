@@ -47,6 +47,8 @@
   const editorFrases = document.getElementById("editor-frases");
   const inputNuevaFrase = document.getElementById("input-nueva-frase");
   const btnAgregarFrase = document.getElementById("btn-agregar-frase");
+  const btnRestablecerFrases = document.getElementById("btn-restablecer-frases");
+  const btnCfgRestablecerFrases = document.getElementById("btn-cfg-restablecer-frases");
   const listaHistorial = document.getElementById("lista-historial");
   const btnLimpiarHistorial = document.getElementById("btn-limpiar-historial");
   const listaDiag = document.getElementById("lista-diagnostico");
@@ -100,7 +102,12 @@
   let qwenRefTexts = {};
   let editandoRefQwen = false;
 
-  function confirmarCambioMotor(titulo, mensaje, textoConfirmar = "Sí, cambiar") {
+  function confirmarCambioMotor(
+    titulo,
+    mensaje,
+    textoConfirmar = "Sí, cambiar",
+    esPeligro = false
+  ) {
     if (!modalMotor || !modalMotorTitulo || !modalMotorTexto || !btnModalCancelar || !btnModalConfirmar) {
       return Promise.resolve(true);
     }
@@ -108,11 +115,15 @@
       modalMotorTitulo.textContent = titulo;
       modalMotorTexto.textContent = mensaje;
       btnModalConfirmar.textContent = textoConfirmar;
+      btnModalConfirmar.classList.toggle("btn-danger", esPeligro);
+      btnModalConfirmar.classList.toggle("btn-primary", !esPeligro);
       modalMotor.classList.remove("hidden");
 
       const limpiar = (aceptado) => {
         modalMotor.classList.add("hidden");
         btnModalConfirmar.textContent = "Sí, cambiar";
+        btnModalConfirmar.classList.remove("btn-danger");
+        btnModalConfirmar.classList.add("btn-primary");
         btnModalConfirmar.removeEventListener("click", onConfirmar);
         btnModalCancelar.removeEventListener("click", onCancelar);
         modalMotor.removeEventListener("click", onBackdrop);
@@ -431,6 +442,7 @@
 
   function mostrarFeedback(mensaje, esError = false) {
     feedback.textContent = mensaje;
+    feedback.title = mensaje || "";
     feedback.classList.toggle("error", esError);
   }
 
@@ -518,7 +530,6 @@
         textoInput.focus();
         textoInput.setSelectionRange(textoInput.value.length, textoInput.value.length);
         revisarOrtografia();
-        enviarTexto(item.texto);
       });
       li.appendChild(btn);
       listaHistorial.appendChild(li);
@@ -1140,7 +1151,22 @@
     if (!nueva) return;
     await guardarFrases([...frasesRapidas, nueva]);
     inputNuevaFrase.value = "";
+    listaFrases.scrollLeft = listaFrases.scrollWidth;
   });
+
+  if (listaFrases) {
+    listaFrases.addEventListener(
+      "wheel",
+      (ev) => {
+        if (ev.deltaY !== 0 && listaFrases.scrollWidth > listaFrases.clientWidth) {
+          ev.preventDefault();
+          const paso = Math.sign(ev.deltaY) * Math.min(48, Math.max(24, Math.abs(ev.deltaY) * 0.35));
+          listaFrases.scrollBy({ left: paso, behavior: "smooth" });
+        }
+      },
+      { passive: false }
+    );
+  }
 
   inputNuevaFrase.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
@@ -1163,10 +1189,27 @@
     });
   });
 
+  let ultimoEnvioVol = 0;
+  let timerVolumen = null;
+  const enviarVolumenEnVivo = () => {
+    ultimoEnvioVol = Date.now();
+    api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ volumen: Number(rangeVolumen.value) / 100 }),
+    }).catch(() => {});
+  };
   rangeVolumen.addEventListener("input", () => {
     valVolumen.textContent = `${rangeVolumen.value}%`;
+    clearTimeout(timerVolumen);
+    const transcurrido = Date.now() - ultimoEnvioVol;
+    if (transcurrido >= 50) {
+      enviarVolumenEnVivo();
+    } else {
+      timerVolumen = setTimeout(enviarVolumenEnVivo, 50 - transcurrido);
+    }
   });
   rangeVolumen.addEventListener("change", async () => {
+    clearTimeout(timerVolumen);
     await api("/api/config", {
       method: "POST",
       body: JSON.stringify({ volumen: Number(rangeVolumen.value) / 100 }),
@@ -1454,6 +1497,33 @@
       if (ev.target === modalConfig) cerrarModalConfig();
     });
   }
+  async function restablecerFrasesPorDefecto() {
+    try {
+      const data = await api("/api/frases/restablecer", { method: "POST" });
+      frasesRapidas = data.frases || [];
+      renderFrases();
+      mostrarFeedback("Frases rápidas restablecidas a las predeterminadas.");
+      if (cfgFeedback) {
+        cfgFeedback.textContent = "Frases rápidas restablecidas.";
+        cfgFeedback.classList.remove("error", "hidden");
+      }
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+      if (cfgFeedback) {
+        cfgFeedback.textContent = err.message;
+        cfgFeedback.classList.add("error");
+        cfgFeedback.classList.remove("hidden");
+      }
+    }
+  }
+
+  if (btnRestablecerFrases) {
+    btnRestablecerFrases.addEventListener("click", restablecerFrasesPorDefecto);
+  }
+  if (btnCfgRestablecerFrases) {
+    btnCfgRestablecerFrases.addEventListener("click", restablecerFrasesPorDefecto);
+  }
+
   if (btnCfgVoces) btnCfgVoces.addEventListener("click", abrirCarpetaVoces);
   if (btnLimpiarCache) {
     btnLimpiarCache.addEventListener("click", async () => {
@@ -1483,7 +1553,8 @@
       const ok = await confirmarCambioMotor(
         "¿Cerrar VozChat?",
         "Se detendrá el puente de voz y se cerrará la aplicación.",
-        "Sí, cerrar"
+        "Sí, cerrar",
+        true
       );
       if (!ok) return;
       await api("/api/sistema/salir", { method: "POST" }).catch(() => {});
