@@ -5,6 +5,26 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
+### Added
+- **Identidad visual y logo oficial (`vozchat/assets/vozchat.ico`, `vozchat/web/logo.png`, `VozChat.spec`):**
+  - Nuevo isotipo oficial (monograma V con onda sonora) en formato multi-resolución `.ico` embebido en `VozChat.exe` y en la cabecera/favicon web.
+  - Tipografía moderna local empaquetada sin dependencias externas (`Space Grotesk` para títulos y `Plus Jakarta Sans` para cuerpo y controles, `.woff2` en `vozchat/web/fonts/`).
+- **Ventana sin marco y menú de Configuración (`vozchat/__main__.py`, `vozchat/servidor.py`, `vozchat/cache.py`):**
+  - Ventana `980×780` sin barra nativa de Windows (`frameless=True`) con arrastre desde toda la franja superior (`pywebview-drag-region`), botones **Minimizar (`—`)**, **Configuración (`⚙️`)** y **Cerrar (`✕`)** con confirmación modal (`"¿Cerrar VozChat?"`).
+  - Modal de **Configuración** (`#modal-config`) con interruptor **Siempre en primer plano**, selector **Idioma** *(próximamente)*, atajo global, acceso a `voces/`, **Limpiar caché** (`POST /api/cache/limpiar`), **Minimizar** y **Salir de VozChat** directo (`POST /api/sistema/salir`).
+- **Detección de GPU no compatible (`vozchat/tts/qwen.py`):**
+  - `_detectar_gpu_no_nvidia()` consulta `Win32_VideoController` cuando falta `nvidia-smi` para mostrar el nombre de GPUs AMD/Intel como no compatibles con NVIDIA CUDA.
+
+### Changed
+- **Rediseño UX/UI completo (`vozchat/web/`):**
+  - Paleta obsidiana profunda con acentos índigo y esmeralda-teal, iconos SVG consistentes en pestañas/botones/motores, selects con chevron propio, slider de volumen estilizado, scrollbars finos y pulso vivo en la barra de progreso.
+  - Pestaña **Estado** reorganizada sin doble caja exterior (2 columnas limpias con puntos de estado luminosos, bloque Qwen3 a lo ancho abajo y animación punto por punto al pulsar **Revisar de nuevo**).
+  - En la pestaña **Qwen3** sin instalar, se muestran la información y el aviso superior con **Ir a Estado**, deshabilitando el resto de controles de escritura/audio hasta instalarlo.
+  - Alineación exacta de bordes inferiores entre la columna izquierda y el **Historial** (`flex: 1` en `.composer-card`), y ocultamiento del banner rojo duplicado dentro de la vista **Estado**.
+  - Suite ampliada a **57 pruebas (`pytest`)** en verde y verificación visual con subagente `browser` a `980×780`.
+
 ## [1.1.0] - 2026-12-08
 
 ### Added

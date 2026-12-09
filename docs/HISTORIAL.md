@@ -7,19 +7,19 @@
 
 ## 1. Estado actual
 
-- **Versión actual:** `v1.1.0` (Qwen3 acelerado con `faster-qwen3-tts`, barra visual y selector por VRAM, barra de progreso con cancelación y estabilidad de audio) lista en `feature/v1.1-qwen3-acelerado` para PR hacia `develop`.
-- **Repositorio:** `JCarvajalLab/VozChat` (público, licencia MIT, releases publicados hasta `v1.0.0`).
+- **Versión actual:** `v1.2.0` (Identidad visual, logo/icono `vozchat.ico`, tipografía local, ventana `980×780` sin marco, menú Configuración ⚙️ y mejoras UX/UI) lista en `feature/redisenio-ui` para PR hacia `develop`.
+- **Repositorio:** `JCarvajalLab/VozChat` (público, licencia MIT, releases publicados hasta `v1.0.0`, `v1.1.0` integrado en `develop`).
 - **Ramas activas:**
   - `main` (producción, contiene `v1.0.0`).
-  - `develop` (integración, contiene `v1.0.0` + diagramas/docs).
-  - `feature/v1.1-qwen3-acelerado` (optimización Qwen3, selector VRAM, barra de progreso y correcciones de estabilidad).
+  - `develop` (integración, contiene hasta `v1.1.0`).
+  - `feature/redisenio-ui` (rediseño UI completo, icono oficial, fuentes locales, ventana sin marco y detección AMD/Intel).
 - **Qué funciona hoy:**
   - **Puente mezclador Micrófono + TTS (`vozchat/audio/mezclador.py`):** captura micrófono físico (`listar_dispositivos_entrada`, filtrando `CABLE Output` y wrappers como `"Controlador primario de captura de sonido"`) y lo mezcla en vivo con el audio sintetizado hacia `CABLE Input` (`_BLOQUE_FRAMES = 1024`, `_LATENCIA_STREAM = 0.06`, cola acotada a ~120 ms), con botón **Silenciar micro**, altímetro en vivo (`GET /api/microfono/nivel`) y monitoreo sin eco.
   - **Clonación de voz opcional Qwen3-TTS 0.6B (`vozchat/tts/qwen.py`, `_qwen_worker.py`):** worker GPU persistente en `.venv-qwen` con soporte dual `--engine faster` (`faster-qwen3-tts` con CUDA Graphs, mín. `6 GB` VRAM, ~1–3 s por frase) y `--engine standard` (`qwen-tts`, mín. `4 GB` VRAM), precalentamiento en segundo plano, parámetros de estabilidad global (`temperature=0.45`, `top_p=0.85`, `repetition_penalty=1.1`, `non_streaming_mode=True`), caché de `create_voice_clone_prompt`, división por oraciones, modo **ICL** editable desde la UI (`POST /api/qwen/ref-text` → `.txt`), validación de VRAM (`detectar_gpu_vram`, `validar_motor_qwen`) e instalador/desinstalador desde **Estado** (`instalar_qwen.bat`).
-  - **Interfaz en 3 pestañas (`TTS` | `Qwen3` | `Estado`):** barra fija de progreso (`% · s`) debajo del cuadro de texto con cancelación real de síntesis (`hablar_epoch` + `POST /api/detener`) y estado `Listo (X.X s).` vía `GET /api/cola`; panel visual de VRAM `0`–`12 GB` con 3 tarjetas seleccionables, modal de confirmación `#modal-motor` y cierre no bloqueante de workers.
+  - **Interfaz en 3 pestañas (`TTS` | `Qwen3` | `Estado`):** ventana `980×780` sin marco (`frameless=True`) con icono oficial (`vozchat.ico`), fuentes locales `Space Grotesk` + `Plus Jakarta Sans`, menú de **Configuración (`⚙️`)** (siempre en primer plano, idioma próximamente, limpiar caché, salir directo) y **Cerrar (`✕`)** con confirmación; barra fija de progreso (`% · s`) con cancelación real, panel VRAM `0`–`12 GB` (incluyendo detección de GPUs AMD/Intel sin CUDA), animación paso a paso en **Revisar de nuevo** y bloqueo de controles en **Qwen3** cuando aún no está instalado.
   - **Ejecutable portable `dist/VozChat.exe`** (~48 MB base sin consola `960x750`), con rutas portables (`vozchat/rutas.py`: `voces/`, `cache/`, `.venv-qwen/`).
   - **Escritura, accesibilidad y diagnóstico:** barra de sugerencias ortográficas offline (`vozchat/ortografia.py`), historial que recarga la frase en la caja, botones **Abrir** / **↻**, detección en vivo al pulsar *Revisar de nuevo*, README bilingüe (`README.md` + `README.es.md`).
-  - **Suite completa:** 56/56 pruebas automatizadas (`pytest`) en verde.
+  - **Suite completa:** 57/57 pruebas automatizadas (`pytest`) en verde.
 
 ---
 
@@ -36,15 +36,22 @@
 ## 3. Próximo a realizar
 
 - **Revisión humana (Deo):**
-  - Revisar y mergear el PR de `feature/v1.1-qwen3-acelerado` → `develop` (y luego `develop` → `main` cuando corresponda liberar `v1.1.0`).
-- **Siguiente iteración planificada (`feature/redisenio-ui`):**
-  1. Crear 2–3 propuestas de logo/isotipo y generar `vozchat.ico` multi-resolución para `VozChat.exe`.
-  2. Rediseño visual moderno de la interfaz (`960×750`) con `frontend-design` + `ux-ui` y verificación con subagente `browser`.
-  3. Al cierre de funcionalidades principales: instalador Windows (`VozChat-Setup.exe` con Inno Setup y descarga opcional de `.venv-qwen`).
+  - Revisar y mergear el PR de `feature/redisenio-ui` → `develop` (y luego `develop` → `main` cuando corresponda liberar).
+- **Siguiente iteración planificada:**
+  1. Instalador Windows (`VozChat-Setup.exe` con Inno Setup y descarga opcional de `.venv-qwen` sin depender de Python preinstalado).
+  2. Selector funcional de idioma (`Español` / `English`).
 
 ---
 
 ## 4. Registro cronológico de cambios
+
+### [2026-12-08] Iteración v1.2 — Identidad visual, logo/icono, tipografía y ventana sin marco
+- **Qué se hizo:**
+  - Se creó el isotipo oficial (Propuesta 3) convertido a `vozchat/assets/vozchat.ico` (embebido en `VozChat.spec`) y `vozchat/web/logo.png`, junto con fuentes locales `Space Grotesk` y `Plus Jakarta Sans` (`.woff2`).
+  - Se rediseñó la interfaz (`980×780`, `frameless=True`, arrastre en toda la barra superior), con iconos SVG consistentes, selects/slider estilizados, pestaña **Estado** en 2 columnas sin doble caja, animación paso a paso en **Revisar de nuevo** y bloqueo completo de controles en **Qwen3** no instalado con aviso superior.
+  - Se añadió menú **Configuración (`⚙️`)** (`POST /api/cache/limpiar`, `POST /api/sistema/minimizar`, `POST /api/sistema/salir`, toggle siempre en primer plano, selector de idioma próximamente) y botón `✕` con confirmación.
+  - Se añadió `_detectar_gpu_no_nvidia()` en `qwen.py` para informar GPUs AMD/Intel como no compatibles con CUDA.
+  - Validación final: 57/57 `pytest` en verde, verificación visual con subagente `browser` en escenarios real, 4 GB VRAM e integrada 0 GB VRAM, y `dist/VozChat.exe` compilado.
 
 ### [2026-12-08] Iteración v1.1 — Qwen3 acelerado, selector VRAM, barra de progreso y estabilidad
 - **Qué se hizo:**
