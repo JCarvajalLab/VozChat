@@ -78,9 +78,14 @@
   const badgeMotorQwenFast = document.getElementById("badge-motor-qwen-fast");
   const btnMinimizar = document.getElementById("btn-minimizar");
   const btnConfig = document.getElementById("btn-config");
+  const btnAyuda = document.getElementById("btn-ayuda");
   const btnCerrarApp = document.getElementById("btn-cerrar-app");
   const modalConfig = document.getElementById("modal-config");
   const btnCfgCerrar = document.getElementById("btn-cfg-cerrar");
+  const modalAyuda = document.getElementById("modal-ayuda");
+  const btnAyudaCerrar = document.getElementById("btn-ayuda-cerrar");
+  const btnFrasesIzq = document.getElementById("btn-frases-izq");
+  const btnFrasesDer = document.getElementById("btn-frases-der");
   const btnCfgVoces = document.getElementById("btn-cfg-voces");
   const btnLimpiarCache = document.getElementById("btn-limpiar-cache");
   const btnCfgMinimizar = document.getElementById("btn-cfg-minimizar");
@@ -102,6 +107,25 @@
   let qwenRefTexts = {};
   let editandoRefQwen = false;
 
+  function atraparFocoEnModal(modalEl, ev) {
+    if (ev.key !== "Tab") return;
+    const focuseables = Array.from(
+      modalEl.querySelectorAll(
+        'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((el) => el.offsetParent !== null);
+    if (focuseables.length === 0) return;
+    const primero = focuseables[0];
+    const ultimo = focuseables[focuseables.length - 1];
+    if (ev.shiftKey && document.activeElement === primero) {
+      ev.preventDefault();
+      ultimo.focus();
+    } else if (!ev.shiftKey && document.activeElement === ultimo) {
+      ev.preventDefault();
+      primero.focus();
+    }
+  }
+
   function confirmarCambioMotor(
     titulo,
     mensaje,
@@ -112,6 +136,7 @@
       return Promise.resolve(true);
     }
     return new Promise((resolve) => {
+      const focoPrevio = document.activeElement;
       modalMotorTitulo.textContent = titulo;
       modalMotorTexto.textContent = mensaje;
       btnModalConfirmar.textContent = textoConfirmar;
@@ -128,6 +153,9 @@
         btnModalCancelar.removeEventListener("click", onCancelar);
         modalMotor.removeEventListener("click", onBackdrop);
         document.removeEventListener("keydown", onKeydown);
+        if (focoPrevio && typeof focoPrevio.focus === "function") {
+          focoPrevio.focus();
+        }
         resolve(aceptado);
       };
       const onConfirmar = () => limpiar(true);
@@ -136,14 +164,23 @@
         if (ev.target === modalMotor) limpiar(false);
       };
       const onKeydown = (ev) => {
-        if (ev.key === "Escape") limpiar(false);
+        if (ev.key === "Escape") {
+          ev.preventDefault();
+          limpiar(false);
+          return;
+        }
+        atraparFocoEnModal(modalMotor, ev);
       };
 
       btnModalConfirmar.addEventListener("click", onConfirmar);
       btnModalCancelar.addEventListener("click", onCancelar);
       modalMotor.addEventListener("click", onBackdrop);
       document.addEventListener("keydown", onKeydown);
-      btnModalConfirmar.focus();
+      if (esPeligro) {
+        btnModalCancelar.focus();
+      } else {
+        btnModalConfirmar.focus();
+      }
     });
   }
 
@@ -152,7 +189,9 @@
     if (qwenNoInstalado) qwenNoInstalado.classList.toggle("hidden", !bloquear);
     if (textoInput) textoInput.disabled = bloquear;
     if (btnHablar) btnHablar.disabled = bloquear;
-    if (btnDetener) btnDetener.disabled = bloquear;
+    if (btnDetener) {
+      btnDetener.disabled = bloquear || (!hablarAbortController && !timerPollingCola);
+    }
     if (btnEditarFrases) btnEditarFrases.disabled = bloquear;
     if (selectMicrofono) selectMicrofono.disabled = bloquear;
     if (btnSilenciarMicro) btnSilenciarMicro.disabled = bloquear || !microActivoActual;
@@ -191,7 +230,7 @@
     ];
     for (const [btn, activo] of tabs) {
       btn.classList.toggle("active", activo);
-      btn.setAttribute("aria-pressed", String(activo));
+      btn.setAttribute("aria-selected", String(activo));
     }
     actualizarBloqueoQwenEnVista();
   }
@@ -271,10 +310,14 @@
     timerProgresoSintesis = null;
     clearTimeout(timerOcultarProgreso);
     timerOcultarProgreso = null;
-    if (synthProgressWrap) synthProgressWrap.classList.remove("is-active");
+    if (synthProgressWrap) {
+      synthProgressWrap.classList.remove("is-active");
+      synthProgressWrap.setAttribute("aria-valuenow", "0");
+    }
     if (synthProgressLabel) synthProgressLabel.textContent = "Listo para hablar";
     if (synthProgressStats) synthProgressStats.textContent = "0% · 0.0 s";
     if (synthProgressFill) synthProgressFill.style.width = "0%";
+    actualizarBloqueoQwenEnVista();
   }
 
   function iniciarBarraProgreso() {
@@ -287,6 +330,8 @@
     const est = ultimoTiempoMotor[claveMotorEstimacion()] || 2.0;
 
     synthProgressWrap.classList.add("is-active");
+    synthProgressWrap.setAttribute("aria-valuenow", "4");
+    if (btnDetener) btnDetener.disabled = false;
     synthProgressLabel.textContent = modoActual === "qwen"
       ? `Generando voz (${qwenMotorActual === "standard" ? "Qwen3 Estándar" : "Qwen3 Rápido"})...`
       : "Generando voz (TTS)...";
@@ -299,6 +344,7 @@
         4,
         Math.min(95, Math.round((1 - Math.exp(-elapsed / Math.max(0.35, est * 0.55))) * 96))
       );
+      synthProgressWrap.setAttribute("aria-valuenow", String(pct));
       synthProgressFill.style.width = `${pct}%`;
       synthProgressStats.textContent = `${pct}% · ${elapsed.toFixed(1)} s`;
     }, 80);
@@ -312,6 +358,7 @@
       return;
     }
     synthProgressWrap.classList.toggle("is-active", autoOcultarMs === 0 && pct === 100 && label === "Reproduciendo...");
+    synthProgressWrap.setAttribute("aria-valuenow", String(pct));
     synthProgressLabel.textContent = label;
     synthProgressFill.style.width = `${pct}%`;
     synthProgressStats.textContent = stats;
@@ -332,11 +379,13 @@
           clearInterval(timerPollingCola);
           timerPollingCola = null;
           mostrarFeedback(`Listo (${tiempoTexto} s).`);
-          finalizarBarraProgreso("Completado", 100, `100% · ${tiempoTexto} s`, 0);
+          finalizarBarraProgreso("Completado", 100, `100% · ${tiempoTexto} s`, 1800);
+          actualizarBloqueoQwenEnVista();
         }
       } catch {
         clearInterval(timerPollingCola);
         timerPollingCola = null;
+        actualizarBloqueoQwenEnVista();
       }
     }, 250);
   }
@@ -447,25 +496,34 @@
   }
 
   function actualizarContador() {
-    contador.textContent = `${textoInput.value.length} / ${maxCaracteres}`;
+    const largo = textoInput.value.length;
+    contador.textContent = `${largo} / ${maxCaracteres}`;
+    contador.classList.toggle("warn", largo >= Math.floor(maxCaracteres * 0.9) && largo < maxCaracteres);
+    contador.classList.toggle("limit", largo >= maxCaracteres);
   }
 
-  let colaTimer = null;
-
   function actualizarColaBadge(pendientes) {
-    if (colaTimer) {
-      clearTimeout(colaTimer);
-      colaTimer = null;
-    }
-    if (pendientes > 1) {
+    if (pendientes > 0) {
       badgeCola.textContent = `En cola: ${pendientes}`;
       badgeCola.classList.remove("hidden");
-      colaTimer = setTimeout(() => {
-        badgeCola.classList.add("hidden");
-      }, 2500);
     } else {
       badgeCola.classList.add("hidden");
     }
+  }
+
+  function actualizarFlechasFrases() {
+    if (!listaFrases || !btnFrasesIzq || !btnFrasesDer) return;
+    const hayOverflow = listaFrases.scrollWidth > listaFrases.clientWidth + 4;
+    if (!hayOverflow) {
+      btnFrasesIzq.classList.add("hidden");
+      btnFrasesDer.classList.add("hidden");
+      return;
+    }
+    btnFrasesIzq.classList.toggle("hidden", listaFrases.scrollLeft <= 4);
+    btnFrasesDer.classList.toggle(
+      "hidden",
+      listaFrases.scrollLeft + listaFrases.clientWidth >= listaFrases.scrollWidth - 4
+    );
   }
 
   function renderFrases() {
@@ -481,17 +539,31 @@
         const x = document.createElement("span");
         x.className = "quick-chip-remove";
         x.textContent = "×";
+        x.setAttribute("aria-hidden", "true");
         btn.appendChild(x);
-        btn.title = "Quitar frase rápida";
+        btn.title = `Quitar frase rápida: ${frase}`;
+        btn.setAttribute("aria-label", `Quitar frase rápida ${frase}`);
         btn.addEventListener("click", async () => {
           const nuevas = frasesRapidas.filter((_, idx) => idx !== i);
           await guardarFrases(nuevas);
         });
       } else {
-        btn.addEventListener("click", () => enviarTexto(frase));
+        btn.title = "Clic para hablar al instante · Shift+Clic para cargar en la caja";
+        btn.addEventListener("click", (ev) => {
+          if (ev.shiftKey) {
+            textoInput.value = frase;
+            actualizarContador();
+            textoInput.focus();
+            revisarOrtografia();
+            mostrarFeedback("Frase cargada en la caja de texto.");
+            return;
+          }
+          enviarTexto(frase);
+        });
       }
       listaFrases.appendChild(btn);
     }
+    requestAnimationFrame(actualizarFlechasFrases);
   }
 
   async function guardarFrases(nuevas) {
@@ -966,7 +1038,13 @@
   }
 
   async function desinstalarQwen() {
-    if (!window.confirm("¿Eliminar la carpeta .venv-qwen para desinstalar Qwen3-TTS?")) {
+    const ok = await confirmarCambioMotor(
+      "¿Desinstalar Qwen3-TTS?",
+      "Se eliminará la carpeta .venv-qwen de tu equipo. Podrás volver a instalarla cuando quieras.",
+      "Sí, desinstalar",
+      true
+    );
+    if (!ok) {
       return;
     }
     try {
@@ -979,14 +1057,52 @@
     }
   }
 
+  const PAISES_POR_IDIOMA = {
+    "es-AR": "Argentina",
+    "es-BO": "Bolivia",
+    "es-CL": "Chile",
+    "es-CO": "Colombia",
+    "es-CR": "Costa Rica",
+    "es-CU": "Cuba",
+    "es-DO": "Rep. Dominicana",
+    "es-EC": "Ecuador",
+    "es-ES": "España",
+    "es-GQ": "Guinea Ecuatorial",
+    "es-GT": "Guatemala",
+    "es-HN": "Honduras",
+    "es-MX": "México",
+    "es-NI": "Nicaragua",
+    "es-PA": "Panamá",
+    "es-PE": "Perú",
+    "es-PR": "Puerto Rico",
+    "es-PY": "Paraguay",
+    "es-SV": "El Salvador",
+    "es-US": "EE. UU.",
+    "es-UY": "Uruguay",
+    "es-VE": "Venezuela",
+  };
+
+  function formatearNombreVoz(voz) {
+    const idioma = voz.idioma || "";
+    const pais = PAISES_POR_IDIOMA[idioma] || idioma || "Español";
+    let nombreLimpio = (voz.nombre || "")
+      .replace(/^[a-z]{2}-[A-Z]{2}-/, "")
+      .replace(/(Multilingual)?Neural$/, "");
+    if (!nombreLimpio) nombreLimpio = voz.nombre || "";
+    return `${pais} · ${nombreLimpio} (${idioma})`;
+  }
+
   async function cargarVoces(vozActual) {
     try {
       const data = await api("/api/voces");
       selectVoz.innerHTML = "";
-      for (const voz of data.voces) {
+      const ordenadas = [...(data.voces || [])].sort((a, b) =>
+        formatearNombreVoz(a).localeCompare(formatearNombreVoz(b), "es")
+      );
+      for (const voz of ordenadas) {
         const opt = document.createElement("option");
         opt.value = voz.nombre;
-        opt.textContent = `${voz.nombre} (${voz.idioma})`;
+        opt.textContent = formatearNombreVoz(voz);
         if (voz.nombre === vozActual) opt.selected = true;
         selectVoz.appendChild(opt);
       }
@@ -1039,7 +1155,13 @@
       return;
     }
     if (modoActual === "qwen" && !selectQwen.value) {
-      mostrarFeedback("Seleccione la voz clonada.", true);
+      const sinClips = selectQwen.options.length <= 1;
+      mostrarFeedback(
+        sinClips
+          ? "Agrega un clip (.wav o .mp3) de 3–15 s en voces/ usando el botón Abrir."
+          : "Selecciona un clip de voz antes de hablar.",
+        true
+      );
       return;
     }
     const texto = (textoOpcional !== null ? textoOpcional : textoInput.value).trim();
@@ -1098,6 +1220,7 @@
       if (hablarAbortController === controller) {
         hablarAbortController = null;
       }
+      actualizarBloqueoQwenEnVista();
     }
   }
 
@@ -1462,6 +1585,41 @@
     cardMotorQwenFast.addEventListener("click", () => seleccionarMotorDesdePanel("qwen", "faster"));
   }
 
+  if (btnFrasesIzq && listaFrases) {
+    btnFrasesIzq.addEventListener("click", () => {
+      listaFrases.scrollBy({ left: -140, behavior: "smooth" });
+    });
+  }
+  if (btnFrasesDer && listaFrases) {
+    btnFrasesDer.addEventListener("click", () => {
+      listaFrases.scrollBy({ left: 140, behavior: "smooth" });
+    });
+  }
+  if (listaFrases) {
+    listaFrases.addEventListener("scroll", actualizarFlechasFrases, { passive: true });
+    window.addEventListener("resize", actualizarFlechasFrases, { passive: true });
+  }
+  if (inputQwenRefText && btnGuardarQwenTxt) {
+    inputQwenRefText.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+        ev.preventDefault();
+        btnGuardarQwenTxt.click();
+      }
+    });
+  }
+
+  const tabsNav = [tabTts, tabQwen, tabEstado].filter(Boolean);
+  for (let idx = 0; idx < tabsNav.length; idx++) {
+    tabsNav[idx].addEventListener("keydown", (ev) => {
+      if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+      ev.preventDefault();
+      const dir = ev.key === "ArrowRight" ? 1 : -1;
+      const sig = tabsNav[(idx + dir + tabsNav.length) % tabsNav.length];
+      sig.focus();
+      sig.click();
+    });
+  }
+
   tabTts.addEventListener("click", () => seleccionarModo("tts"));
   tabQwen.addEventListener("click", () => seleccionarModo("qwen"));
   tabEstado.addEventListener("click", () => cambiarVista("estado"));
@@ -1472,15 +1630,39 @@
     await api("/api/sistema/minimizar", { method: "POST" }).catch(() => {});
   }
 
+  let focoAntesConfig = null;
   function abrirModalConfig() {
     if (!modalConfig) return;
+    focoAntesConfig = document.activeElement;
     if (cfgFeedback) cfgFeedback.classList.add("hidden");
     modalConfig.classList.remove("hidden");
+    if (chkSiempreVisible) chkSiempreVisible.focus();
   }
 
   function cerrarModalConfig() {
     if (!modalConfig) return;
     modalConfig.classList.add("hidden");
+    if (focoAntesConfig && typeof focoAntesConfig.focus === "function") {
+      focoAntesConfig.focus();
+      focoAntesConfig = null;
+    }
+  }
+
+  let focoAntesAyuda = null;
+  function abrirModalAyuda() {
+    if (!modalAyuda) return;
+    focoAntesAyuda = document.activeElement;
+    modalAyuda.classList.remove("hidden");
+    if (btnAyudaCerrar) btnAyudaCerrar.focus();
+  }
+
+  function cerrarModalAyuda() {
+    if (!modalAyuda) return;
+    modalAyuda.classList.add("hidden");
+    if (focoAntesAyuda && typeof focoAntesAyuda.focus === "function") {
+      focoAntesAyuda.focus();
+      focoAntesAyuda = null;
+    }
   }
 
   if (btnMinimizar) btnMinimizar.addEventListener("click", minimizarVentana);
@@ -1495,6 +1677,13 @@
   if (modalConfig) {
     modalConfig.addEventListener("click", (ev) => {
       if (ev.target === modalConfig) cerrarModalConfig();
+    });
+  }
+  if (btnAyuda) btnAyuda.addEventListener("click", abrirModalAyuda);
+  if (btnAyudaCerrar) btnAyudaCerrar.addEventListener("click", cerrarModalAyuda);
+  if (modalAyuda) {
+    modalAyuda.addEventListener("click", (ev) => {
+      if (ev.target === modalAyuda) cerrarModalAyuda();
     });
   }
   async function restablecerFrasesPorDefecto() {
@@ -1565,8 +1754,33 @@
     btnQwenIrEstado.addEventListener("click", () => cambiarVista("estado"));
   }
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && modalConfig && !modalConfig.classList.contains("hidden")) {
-      cerrarModalConfig();
+    if (modalConfig && !modalConfig.classList.contains("hidden")) {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        cerrarModalConfig();
+        return;
+      }
+      atraparFocoEnModal(modalConfig, ev);
+      return;
+    }
+    if (modalAyuda && !modalAyuda.classList.contains("hidden")) {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        cerrarModalAyuda();
+        return;
+      }
+      atraparFocoEnModal(modalAyuda, ev);
+      return;
+    }
+    if (
+      ev.key === "Escape"
+      && modalMotor
+      && modalMotor.classList.contains("hidden")
+      && btnDetener
+      && !btnDetener.disabled
+    ) {
+      ev.preventDefault();
+      btnDetener.click();
     }
   });
 

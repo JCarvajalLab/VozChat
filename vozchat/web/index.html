@@ -6,7 +6,7 @@
   <meta name="vozchat-token" content="__VOZCHAT_TOKEN__">
   <title>VozChat — Habla por VB-Cable</title>
   <link rel="icon" type="image/png" href="/static/logo.png">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/styles.css?v=ux2">
 </head>
 <body>
   <div class="app-shell">
@@ -19,27 +19,34 @@
         </div>
       </div>
 
-      <nav class="tab-switch" aria-label="Vistas principales">
-        <button id="tab-tts" class="tab-btn active" type="button" aria-pressed="true">
+      <nav class="tab-switch" role="tablist" aria-label="Vistas principales">
+        <button id="tab-tts" class="tab-btn active" type="button" role="tab" aria-selected="true">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
             <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
           </svg>
           <span>TTS</span>
         </button>
-        <button id="tab-qwen" class="tab-btn" type="button" aria-pressed="false">
+        <button id="tab-qwen" class="tab-btn" type="button" role="tab" aria-selected="false">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
           </svg>
           <span>Qwen3</span>
         </button>
-        <button id="tab-estado" class="tab-btn" type="button" aria-pressed="false">
+        <button id="tab-estado" class="tab-btn" type="button" role="tab" aria-selected="false">
           <span id="estado-pill-dot" class="dot dot-neutro" aria-hidden="true"></span>
           <span id="estado-pill-texto">Estado</span>
         </button>
       </nav>
 
       <div class="topbar-actions">
+        <button id="btn-ayuda" class="btn-icon" type="button" title="Guía rápida (conectar Discord y atajos)" aria-label="Guía rápida de inicio">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </button>
         <button id="btn-minimizar" class="btn-icon" type="button" title="Minimizar ventana" aria-label="Minimizar ventana">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
             <line x1="5" y1="12" x2="19" y2="12"/>
@@ -81,11 +88,14 @@
 
         <div class="card composer-card" aria-label="Escribir mensaje">
           <div class="quick-phrases-bar">
-            <div id="lista-frases" class="quick-chips" aria-label="Frases rápidas"></div>
+            <button id="btn-frases-izq" class="quick-scroll-btn hidden" type="button" aria-label="Ver frases anteriores" title="Ver frases anteriores">‹</button>
+            <div id="lista-frases" class="quick-chips" aria-label="Frases rápidas (clic para hablar, Shift+clic para cargar)"></div>
+            <button id="btn-frases-der" class="quick-scroll-btn hidden" type="button" aria-label="Ver más frases rápidas" title="Ver más frases rápidas">›</button>
             <button id="btn-editar-frases" class="btn btn-ghost btn-xs" type="button">Editar</button>
           </div>
 
           <div id="editor-frases" class="phrase-editor hidden">
+            <label for="input-nueva-frase" class="sr-only">Nueva frase rápida</label>
             <input id="input-nueva-frase" type="text" maxlength="80" placeholder="Nueva frase rápida (ej. ya vuelvo)">
             <button id="btn-agregar-frase" class="btn btn-secondary btn-xs" type="button">Agregar</button>
             <button id="btn-restablecer-frases" class="btn btn-ghost btn-xs" type="button" title="Restaurar frases predeterminadas">Restablecer</button>
@@ -102,7 +112,7 @@
             autofocus
           ></textarea>
 
-          <div id="synth-progress-wrap" class="synth-progress" aria-live="polite">
+          <div id="synth-progress-wrap" class="synth-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-live="polite">
             <div class="synth-progress-top">
               <span id="synth-progress-label" class="synth-progress-label">Listo para hablar</span>
               <span id="synth-progress-stats" class="synth-progress-stats">0% · 0.0 s</span>
@@ -121,13 +131,13 @@
               <span id="feedback-msg" class="feedback-msg" aria-live="polite"></span>
             </div>
             <div class="composer-actions">
-              <button id="btn-detener" class="btn btn-secondary" type="button">
+              <button id="btn-detener" class="btn btn-secondary" type="button" title="Detener audio y síntesis (Esc)" disabled>
                 <svg class="ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <rect x="6" y="6" width="12" height="12" rx="2"/>
                 </svg>
                 <span>Detener</span>
               </button>
-              <button id="btn-hablar" class="btn btn-primary" type="button">
+              <button id="btn-hablar" class="btn btn-primary" type="button" title="Enviar mensaje (Enter) · Atajo global: Ctrl+Shift+Espacio">
                 <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
                   <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
@@ -150,13 +160,18 @@
                       <option value="">Seleccionar un clip</option>
                     </select>
                     <button id="btn-abrir-voces-qwen" class="btn btn-ghost btn-xs" type="button" title="Abrir carpeta voces/ en el Explorador">Abrir</button>
-                    <button id="btn-recargar-voces-qwen" class="btn btn-ghost btn-xs" type="button" title="Recargar lista de clips">↻</button>
+                    <button id="btn-recargar-voces-qwen" class="btn btn-ghost btn-xs" type="button" title="Recargar lista de clips" aria-label="Recargar lista de clips">
+                      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="23 4 23 10 17 10"/>
+                        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                      </svg>
+                    </button>
                   </div>
                   <p id="qwen-hint" class="hint mode-hint">Usa un clip limpio de 3–15 s (.wav o .mp3) en voces/.</p>
                 </div>
 
                 <div id="qwen-ref-bloque" class="control-group control-wide hidden">
-                  <label>Texto del clip (opcional — mejora el acento con modo ICL)</label>
+                  <label for="input-qwen-ref-text">Transcripción exacta del clip (opcional — mejora el acento)</label>
 
                   <div id="qwen-ref-sin-txt" class="hidden">
                     <button id="btn-agregar-qwen-txt" class="btn btn-secondary btn-xs" type="button">Agregar texto del clip</button>
@@ -198,7 +213,7 @@
                   disabled
                 >Silenciar micro</button>
               </div>
-              <div id="mic-meter-wrap" class="mic-meter-row hidden" aria-label="Nivel de micrófono en vivo">
+              <div id="mic-meter-wrap" class="mic-meter-row hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Nivel de micrófono en vivo">
                 <div class="mic-meter-track">
                   <div id="mic-meter-fill" class="mic-meter-fill"></div>
                 </div>
@@ -366,6 +381,7 @@
       </div>
 
       <div class="cfg-list">
+        <p class="cfg-section-title">Comportamiento</p>
         <div class="cfg-row">
           <div class="cfg-info">
             <label for="chk-siempre-visible" class="cfg-label">Siempre en primer plano</label>
@@ -379,37 +395,19 @@
 
         <div class="cfg-row">
           <div class="cfg-info">
-            <label for="select-idioma" class="cfg-label">Idioma</label>
-            <span class="cfg-desc">Selección de idioma de la interfaz (próximamente)</span>
-          </div>
-          <select id="select-idioma" class="cfg-select" disabled>
-            <option value="es" selected>Español</option>
-            <option value="en">English (próximamente)</option>
-          </select>
-        </div>
-
-        <div class="cfg-row">
-          <div class="cfg-info">
             <span class="cfg-label">Atajo global</span>
             <span class="cfg-desc">Enfoca VozChat desde cualquier juego o app</span>
           </div>
           <span id="badge-atajo" class="shortcut-badge">Ctrl+Shift+Espacio</span>
         </div>
 
+        <p class="cfg-section-title">Archivos y mantenimiento</p>
         <div class="cfg-row">
           <div class="cfg-info">
             <span class="cfg-label">Carpeta de voces</span>
             <span class="cfg-desc">Clips de Qwen3 (.wav/.mp3) y modelos offline</span>
           </div>
           <button id="btn-cfg-voces" class="btn btn-secondary btn-xs" type="button">Abrir voces/</button>
-        </div>
-
-        <div class="cfg-row">
-          <div class="cfg-info">
-            <span class="cfg-label">Frases rápidas</span>
-            <span class="cfg-desc">Vuelve a cargar las frases rápidas predeterminadas</span>
-          </div>
-          <button id="btn-cfg-restablecer-frases" class="btn btn-secondary btn-xs" type="button">Restablecer</button>
         </div>
 
         <div class="cfg-row">
@@ -430,6 +428,35 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <div
+    id="modal-ayuda"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modal-ayuda-titulo"
+  >
+    <div class="modal-card modal-config-card">
+      <div class="modal-header-row">
+        <h2 id="modal-ayuda-titulo" class="modal-title">Guía rápida de VozChat</h2>
+        <button id="btn-ayuda-cerrar" class="btn btn-ghost btn-xs" type="button">Cerrar</button>
+      </div>
+      <ol class="help-steps">
+        <li>
+          <strong>Configura Discord o tu juego (una sola vez):</strong>
+          <span>En los ajustes de voz, elige <code>CABLE Output</code> como tu micrófono de entrada.</span>
+        </li>
+        <li>
+          <strong>Escribe y habla al instante:</strong>
+          <span>Escribe en la caja y presiona <code>Enter</code>. En las frases rápidas, haz clic para hablar al tiro o <code>Shift+Clic</code> para solo copiarlas en la caja.</span>
+        </li>
+        <li>
+          <strong>Atajos cómodos mientras juegas:</strong>
+          <span>Usa <code>Ctrl+Shift+Espacio</code> para traer VozChat al frente y <code>Esc</code> para detener el audio al momento.</span>
+        </li>
+      </ol>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=ux2"></script>
 </body>
 </html>
