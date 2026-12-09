@@ -17,9 +17,8 @@ from vozchat.audio.reproductor import (
     calcular_factor_volumen,
 )
 
-_BLOQUE_FRAMES = 512
-_LATENCIA_STREAM = 0.035
-_LATENCIA_RESPALDO = 0.06
+_BLOQUE_FRAMES = 1024
+_LATENCIA_STREAM = 0.06
 _VACIO_ESTEREO = np.zeros((0, 2), dtype=np.float32)
 
 
@@ -100,7 +99,7 @@ class MezcladorMicrofono:
         if self._frecuencia_entrada != self._frecuencia_salida:
             estereo = _remuestrear(estereo, self._frecuencia_entrada, self._frecuencia_salida)
         if len(estereo) > 0:
-            max_frames = max(_BLOQUE_FRAMES * 2, int(self._frecuencia_salida * 0.05))
+            max_frames = max(_BLOQUE_FRAMES * 2, int(self._frecuencia_salida * 0.12))
             with self._mic_lock:
                 self._cola_mic.append(estereo)
                 total = sum(len(c) for c in self._cola_mic) + len(self._mic_residual)
@@ -170,18 +169,6 @@ class MezcladorMicrofono:
         if evento_a_notificar is not None:
             evento_a_notificar.set()
 
-    @staticmethod
-    def _abrir_stream(
-        constructor: Any,
-        error_portaudio: type[Exception],
-        **kwargs: Any,
-    ) -> Any:
-        """Abre un stream intentando baja latencia y cayendo al margen estándar si falla."""
-        try:
-            return constructor(latency=_LATENCIA_STREAM, **kwargs)
-        except error_portaudio:
-            return constructor(latency=_LATENCIA_RESPALDO, **kwargs)
-
     def _callback_salida(
         self,
         outdata: np.ndarray,
@@ -211,37 +198,34 @@ class MezcladorMicrofono:
             stream_in = None
 
             try:
-                stream_out = self._abrir_stream(
-                    audio_sd.OutputStream,
-                    error_portaudio,
+                stream_out = audio_sd.OutputStream(
                     samplerate=hz_salida,
                     device=salida_id,
                     channels=2,
                     dtype="float32",
                     blocksize=_BLOQUE_FRAMES,
+                    latency=_LATENCIA_STREAM,
                     callback=self._callback_salida,
                 )
                 try:
-                    stream_in = self._abrir_stream(
-                        audio_sd.InputStream,
-                        error_portaudio,
+                    stream_in = audio_sd.InputStream(
                         samplerate=hz_entrada,
                         device=microfono_id,
                         channels=1,
                         dtype="float32",
                         blocksize=_BLOQUE_FRAMES,
+                        latency=_LATENCIA_STREAM,
                         callback=self._callback_entrada,
                     )
                 except error_portaudio:
                     hz_entrada = _consultar_frecuencia(audio_sd, microfono_id, defecto=48000)
-                    stream_in = self._abrir_stream(
-                        audio_sd.InputStream,
-                        error_portaudio,
+                    stream_in = audio_sd.InputStream(
                         samplerate=hz_entrada,
                         device=microfono_id,
                         channels=1,
                         dtype="float32",
                         blocksize=_BLOQUE_FRAMES,
+                        latency=_LATENCIA_STREAM,
                         callback=self._callback_entrada,
                     )
 
