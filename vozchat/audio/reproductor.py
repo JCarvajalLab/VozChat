@@ -26,13 +26,38 @@ def _obtener_sd() -> Any:
     return sd
 
 
-def aplicar_volumen(muestras: np.ndarray, volumen: float = 1.0) -> np.ndarray:
-    """Escala la amplitud de las muestras respetando el rango [-1.0, 1.0]."""
-    factor = max(0.0, min(2.0, float(volumen)))
+def normalizar_audio(
+    muestras: np.ndarray,
+    objetivo_rms: float = 0.14,
+    pico_max: float = 0.92,
+) -> np.ndarray:
+    """Equilibra el volumen base de distintas voces manteniendo picos seguros."""
+    if muestras is None or len(muestras) == 0:
+        return muestras
     datos = np.asarray(muestras, dtype=np.float32)
-    if factor == 1.0:
+    activas = datos[np.abs(datos) > 0.01]
+    if len(activas) == 0:
         return datos
-    return np.clip(datos * factor, -1.0, 1.0)
+    rms = float(np.sqrt(np.mean(np.square(activas))))
+    if rms <= 1e-5:
+        return datos
+    ganancia = max(0.2, min(5.0, objetivo_rms / rms))
+    pico = float(np.max(np.abs(datos)))
+    if pico > 0.0 and pico * ganancia > pico_max:
+        ganancia = pico_max / pico
+    return np.clip(datos * ganancia, -1.0, 1.0).astype(np.float32)
+
+
+def aplicar_volumen(muestras: np.ndarray, volumen: float = 1.0) -> np.ndarray:
+    """Escala la amplitud usando curva perceptual en [0, 1] y lineal hasta 2.0."""
+    nivel = max(0.0, min(2.0, float(volumen)))
+    datos = np.asarray(muestras, dtype=np.float32)
+    if nivel == 0.0:
+        return np.zeros_like(datos, dtype=np.float32)
+    if nivel == 1.0:
+        return datos
+    factor = nivel ** 1.7 if nivel < 1.0 else nivel
+    return np.clip(datos * factor, -1.0, 1.0).astype(np.float32)
 
 
 def calcular_nivel_audio(muestras: np.ndarray) -> float:

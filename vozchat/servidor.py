@@ -35,6 +35,7 @@ from vozchat.audio.mezclador import MezcladorMicrofono
 from vozchat.audio.reproductor import (
     ErrorReproduccion,
     calcular_nivel_audio,
+    normalizar_audio,
 )
 from vozchat.cache import CacheAudio
 from vozchat.cola import ColaMensajes, ElementoCola
@@ -464,10 +465,14 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             return 0.0, estado_actual.cola.pendientes(), motor, False, 0.0, True
 
         tiempo_s = round(time.perf_counter() - inicio, 2)
-        nivel = calcular_nivel_audio(audio.muestras)
+        audio_eq = AudioGenerado(
+            muestras=normalizar_audio(audio.muestras),
+            frecuencia=audio.frecuencia,
+        )
+        nivel = calcular_nivel_audio(audio_eq.muestras)
         pendientes = estado_actual.cola.encolar(
             ElementoCola(
-                audio=audio,
+                audio=audio_eq,
                 salida_id=estado_actual.salida_id,
                 volumen=volumen,
                 monitor_id=estado_actual.monitor_id,

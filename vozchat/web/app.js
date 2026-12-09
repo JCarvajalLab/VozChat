@@ -1189,10 +1189,19 @@
     });
   });
 
+  let timerVolumen = null;
   rangeVolumen.addEventListener("input", () => {
     valVolumen.textContent = `${rangeVolumen.value}%`;
+    clearTimeout(timerVolumen);
+    timerVolumen = setTimeout(() => {
+      api("/api/config", {
+        method: "POST",
+        body: JSON.stringify({ volumen: Number(rangeVolumen.value) / 100 }),
+      }).catch(() => {});
+    }, 120);
   });
   rangeVolumen.addEventListener("change", async () => {
+    clearTimeout(timerVolumen);
     await api("/api/config", {
       method: "POST",
       body: JSON.stringify({ volumen: Number(rangeVolumen.value) / 100 }),

@@ -82,3 +82,17 @@ def test_detener_reproduccion_usa_evento_sin_sd_stop(monkeypatch):
     assert len(streams) == 1
     assert stop_llamado == []
     assert reproductor._EVENTO_DETENER.is_set() is True
+
+
+def test_normalizar_audio_y_aplicar_volumen_perceptual():
+    bajo = np.ones(200, dtype=np.float32) * 0.04
+    alto = np.ones(200, dtype=np.float32) * 0.40
+    norm_bajo = reproductor.normalizar_audio(bajo, objetivo_rms=0.14)
+    norm_alto = reproductor.normalizar_audio(alto, objetivo_rms=0.14)
+
+    assert np.isclose(float(np.mean(norm_bajo)), 0.14, atol=0.01)
+    assert np.isclose(float(np.mean(norm_alto)), 0.14, atol=0.01)
+
+    al_50 = reproductor.aplicar_volumen(norm_alto, volumen=0.5)
+    assert float(np.mean(al_50)) < 0.06
+    assert float(np.max(np.abs(reproductor.aplicar_volumen(norm_alto, volumen=0.0)))) == 0.0
