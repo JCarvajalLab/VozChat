@@ -37,12 +37,14 @@
 - **Revisión humana (Deo):**
   - Mergear `develop` → `main` cuando corresponda liberar nueva versión pública (`v1.2.1`).
 - **Opciones futuras aprobadas:**
-  1. Instalador Windows (`VozChat-Setup.exe` con Inno Setup y descarga opcional de `.venv-qwen` sin depender de Python preinstalado).
+  1. Instalador Windows (`VozChat-Setup.exe` con Inno Setup y descarga opcional de `.venv-qwen` sin depender de Python preinstalado; limpieza de archivos/caché obsoleta respetando `voces/`).
   2. Selector funcional de idioma (`Español` / `English`) junto con filtro de idioma de voces en `edge-tts` (`Español`, `English`, `Multilingual`, `Todos`: inglés, japonés, portugués, francés, etc.).
-  3. Panel de sonidos (**Soundboard**) configurable con clips `.mp3`/`.wav`.
-  4. Aviso gratuito de nueva versión vía API pública de GitHub Releases (y botón opcional *"Actualizar Qwen3"* en Estado si alguna vez hace falta).
-  5. Web de presentación gratuita en **GitHub Pages** + video corto explicativo (sin distribuir clips con copyright).
-- **Descartados:** soporte GPU AMD, modelos 1.7B de emociones/VoiceDesign (alto costo en rendimiento), exportar audio y borrado diario de caché.
+  3. Panel de sonidos (**Soundboard**): clips `.mp3`/`.wav` configurables con **hotkeys globales** (`F1`–`F6` / `Ctrl+1..4`) y **perfiles** de sonidos.
+  4. **Diccionario de pronunciación personal** (editable, ej. `gg` → `yiyi`, `wtf` → `what the fuck`, apodos).
+  5. Aviso gratuito de nueva versión vía API pública de GitHub Releases (y actualización guiada de `VozChat` / `.venv-qwen` si cambia la versión mínima requerida).
+  6. **Modo compacto / Mini-barra flotante** (prototipo en etapa final para evaluar si se conserva).
+  7. Web de presentación gratuita en **GitHub Pages** + video corto explicativo (sin distribuir clips con copyright).
+- **Descartados:** soporte GPU AMD, modelos 1.7B de emociones/VoiceDesign (alto costo en rendimiento), exportar audio, borrado diario de caché y atenuación/silenciado automático de micrófono (*ducking*).
 
 ---
 
