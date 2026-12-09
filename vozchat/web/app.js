@@ -36,6 +36,8 @@
   const btnAbrirVocesQwen = document.getElementById("btn-abrir-voces-qwen");
   const btnRecargarVocesQwen = document.getElementById("btn-recargar-voces-qwen");
   const qwenHint = document.getElementById("qwen-hint");
+  const qwenNoInstalado = document.getElementById("qwen-no-instalado");
+  const btnQwenIrEstado = document.getElementById("btn-qwen-ir-estado");
   const grupoQwenControles = document.getElementById("grupo-qwen-controles");
   const grupoVozBase = document.getElementById("grupo-voz-base");
   const chkSiempreVisible = document.getElementById("chk-siempre-visible");
@@ -72,6 +74,16 @@
   const badgeMotorTts = document.getElementById("badge-motor-tts");
   const badgeMotorQwenStd = document.getElementById("badge-motor-qwen-std");
   const badgeMotorQwenFast = document.getElementById("badge-motor-qwen-fast");
+  const btnMinimizar = document.getElementById("btn-minimizar");
+  const btnConfig = document.getElementById("btn-config");
+  const btnCerrarApp = document.getElementById("btn-cerrar-app");
+  const modalConfig = document.getElementById("modal-config");
+  const btnCfgCerrar = document.getElementById("btn-cfg-cerrar");
+  const btnCfgVoces = document.getElementById("btn-cfg-voces");
+  const btnLimpiarCache = document.getElementById("btn-limpiar-cache");
+  const btnCfgMinimizar = document.getElementById("btn-cfg-minimizar");
+  const btnSalirApp = document.getElementById("btn-salir-app");
+  const cfgFeedback = document.getElementById("cfg-feedback");
   const modalMotor = document.getElementById("modal-motor");
   const modalMotorTitulo = document.getElementById("modal-motor-titulo");
   const modalMotorTexto = document.getElementById("modal-motor-texto");
@@ -83,20 +95,24 @@
   let vistaActual = "tts";
   let modoInicialSincronizado = false;
   let cambiandoMotor = false;
+  let hayCriticosActual = false;
+  let qwenDisponibleActual = false;
   let qwenRefTexts = {};
   let editandoRefQwen = false;
 
-  function confirmarCambioMotor(titulo, mensaje) {
+  function confirmarCambioMotor(titulo, mensaje, textoConfirmar = "Sí, cambiar") {
     if (!modalMotor || !modalMotorTitulo || !modalMotorTexto || !btnModalCancelar || !btnModalConfirmar) {
       return Promise.resolve(true);
     }
     return new Promise((resolve) => {
       modalMotorTitulo.textContent = titulo;
       modalMotorTexto.textContent = mensaje;
+      btnModalConfirmar.textContent = textoConfirmar;
       modalMotor.classList.remove("hidden");
 
       const limpiar = (aceptado) => {
         modalMotor.classList.add("hidden");
+        btnModalConfirmar.textContent = "Sí, cambiar";
         btnModalConfirmar.removeEventListener("click", onConfirmar);
         btnModalCancelar.removeEventListener("click", onCancelar);
         modalMotor.removeEventListener("click", onBackdrop);
@@ -120,6 +136,29 @@
     });
   }
 
+  function actualizarBloqueoQwenEnVista() {
+    const bloquear = vistaActual === "qwen" && !qwenDisponibleActual;
+    if (qwenNoInstalado) qwenNoInstalado.classList.toggle("hidden", !bloquear);
+    if (textoInput) textoInput.disabled = bloquear;
+    if (btnHablar) btnHablar.disabled = bloquear;
+    if (btnDetener) btnDetener.disabled = bloquear;
+    if (btnEditarFrases) btnEditarFrases.disabled = bloquear;
+    if (selectMicrofono) selectMicrofono.disabled = bloquear;
+    if (btnSilenciarMicro) btnSilenciarMicro.disabled = bloquear || !microActivoActual;
+    if (selectMonitor) selectMonitor.disabled = bloquear;
+    if (rangeVolumen) rangeVolumen.disabled = bloquear;
+    if (listaFrases) {
+      for (const btn of listaFrases.querySelectorAll("button")) {
+        btn.disabled = bloquear;
+      }
+    }
+    if (listaHistorial) {
+      for (const btn of listaHistorial.querySelectorAll("button")) {
+        btn.disabled = bloquear;
+      }
+    }
+  }
+
   function cambiarVista(vista) {
     vistaActual = vista;
     const mostrarEstado = vista === "estado";
@@ -129,6 +168,9 @@
     if (!mostrarEstado) {
       grupoVozBase.classList.toggle("hidden", vista === "qwen");
       grupoQwenControles.classList.toggle("hidden", vista !== "qwen");
+    }
+    if (alertaCritica) {
+      alertaCritica.classList.toggle("hidden", mostrarEstado || !hayCriticosActual);
     }
 
     const tabs = [
@@ -140,6 +182,7 @@
       btn.classList.toggle("active", activo);
       btn.setAttribute("aria-pressed", String(activo));
     }
+    actualizarBloqueoQwenEnVista();
   }
 
   async function seleccionarModo(modo) {
@@ -193,6 +236,7 @@
   let frasesRapidas = [];
   let editandoFrases = false;
   let microSilenciadoActual = false;
+  let microActivoActual = false;
   let timerNivelMic = null;
   let timerOrtografia = null;
   let reqOrtografiaId = 0;
@@ -216,6 +260,7 @@
     timerProgresoSintesis = null;
     clearTimeout(timerOcultarProgreso);
     timerOcultarProgreso = null;
+    if (synthProgressWrap) synthProgressWrap.classList.remove("is-active");
     if (synthProgressLabel) synthProgressLabel.textContent = "Listo para hablar";
     if (synthProgressStats) synthProgressStats.textContent = "0% · 0.0 s";
     if (synthProgressFill) synthProgressFill.style.width = "0%";
@@ -230,6 +275,7 @@
     const t0 = performance.now();
     const est = ultimoTiempoMotor[claveMotorEstimacion()] || 2.0;
 
+    synthProgressWrap.classList.add("is-active");
     synthProgressLabel.textContent = modoActual === "qwen"
       ? `Generando voz (${qwenMotorActual === "standard" ? "Qwen3 Estándar" : "Qwen3 Rápido"})...`
       : "Generando voz (TTS)...";
@@ -254,6 +300,7 @@
     if (!synthProgressWrap || !synthProgressFill || !synthProgressLabel || !synthProgressStats) {
       return;
     }
+    synthProgressWrap.classList.toggle("is-active", autoOcultarMs === 0 && pct === 100 && label === "Reproduciendo...");
     synthProgressLabel.textContent = label;
     synthProgressFill.style.width = `${pct}%`;
     synthProgressStats.textContent = stats;
@@ -481,12 +528,13 @@
   function renderDiagnostico(diag) {
     listaDiag.innerHTML = "";
     const tieneAmarillo = diag.items.some((i) => i.estado === "amarillo");
+    hayCriticosActual = Boolean(diag.tiene_criticos);
 
     estadoPillDot.className = "dot";
     if (diag.tiene_criticos) {
       estadoPillDot.classList.add("dot-rojo");
       estadoPillTexto.textContent = "Estado (Revisar)";
-      alertaCritica.classList.remove("hidden");
+      alertaCritica.classList.toggle("hidden", vistaActual === "estado");
       const rojo = diag.items.find((i) => i.estado === "rojo");
       alertaCriticaTexto.textContent = rojo ? rojo.mensaje : "Hay un problema de audio.";
       const faltaCable = diag.items.some(
@@ -505,9 +553,14 @@
       btnDescargarVbCableAlerta.classList.add("hidden");
     }
 
-    for (const item of diag.items) {
+    for (let idx = 0; idx < diag.items.length; idx++) {
+      const item = diag.items[idx];
       const li = document.createElement("li");
-      li.className = `diag-item estado-${item.estado}`;
+      const esUltimoImpar = idx === diag.items.length - 1 && diag.items.length % 2 === 1;
+      li.className = `diag-item estado-${item.estado}${esUltimoImpar ? " diag-item-wide" : ""}`;
+
+      const cuerpo = document.createElement("div");
+      cuerpo.className = "diag-body";
 
       const titulo = document.createElement("div");
       titulo.className = "diag-title";
@@ -517,8 +570,9 @@
       msg.className = "diag-msg";
       msg.textContent = item.mensaje;
 
-      li.appendChild(titulo);
-      li.appendChild(msg);
+      cuerpo.appendChild(titulo);
+      cuerpo.appendChild(msg);
+      li.appendChild(cuerpo);
 
       if (item.accion === "descargar_vbcable") {
         const btn = document.createElement("button");
@@ -624,7 +678,8 @@
 
     microSilenciadoActual = Boolean(silenciado);
     const activo = microfonoId !== null && microfonoId !== undefined;
-    btnSilenciarMicro.disabled = !activo;
+    microActivoActual = activo;
+    btnSilenciarMicro.disabled = !activo || (vistaActual === "qwen" && !qwenDisponibleActual);
     btnSilenciarMicro.textContent = microSilenciadoActual
       ? "Micro silenciado"
       : "Silenciar micro";
@@ -710,7 +765,9 @@
 
     vramResumen.textContent = gpu.disponible && gpu.nombre
       ? `${gpu.nombre} · ${vram.toFixed(1)} GB VRAM`
-      : "Sin GPU NVIDIA · 0.0 GB VRAM";
+      : gpu.nombre
+        ? `${gpu.nombre} (requiere NVIDIA CUDA)`
+        : "Sin GPU NVIDIA · 0.0 GB VRAM";
 
     const pct = Math.max(0, Math.min(100, (vram / 12) * 100));
     vramBarFill.style.width = `${pct.toFixed(1)}%`;
@@ -730,9 +787,10 @@
 
     if (cardMotorQwenStd && badgeMotorQwenStd) {
       const permStd = vram >= 4;
-      const activoStd = modoQwen && qwenMotor === "standard";
-      cardMotorQwenStd.disabled = !permStd;
-      cardMotorQwenStd.classList.toggle("locked", !permStd);
+      const habStd = permStd && qwenOk;
+      const activoStd = habStd && modoQwen && qwenMotor === "standard";
+      cardMotorQwenStd.disabled = !habStd;
+      cardMotorQwenStd.classList.toggle("locked", !habStd);
       cardMotorQwenStd.classList.toggle("active", activoStd);
       badgeMotorQwenStd.textContent = !permStd
         ? "Requiere 4 GB"
@@ -745,9 +803,10 @@
 
     if (cardMotorQwenFast && badgeMotorQwenFast) {
       const permFast = vram >= 6;
-      const activoFast = modoQwen && qwenMotor === "faster";
-      cardMotorQwenFast.disabled = !permFast;
-      cardMotorQwenFast.classList.toggle("locked", !permFast);
+      const habFast = permFast && qwenOk;
+      const activoFast = habFast && modoQwen && qwenMotor === "faster";
+      cardMotorQwenFast.disabled = !habFast;
+      cardMotorQwenFast.classList.toggle("locked", !habFast);
       cardMotorQwenFast.classList.toggle("active", activoFast);
       badgeMotorQwenFast.textContent = !permFast
         ? "Requiere 6 GB"
@@ -785,12 +844,18 @@
 
     actualizarVistaRefQwen();
 
+    const qwenOk = Boolean(qwenInfo && qwenInfo.disponible);
+    qwenDisponibleActual = qwenOk;
+    selectQwen.disabled = !qwenOk;
+    if (btnAbrirVocesQwen) btnAbrirVocesQwen.disabled = !qwenOk;
+    if (btnRecargarVocesQwen) btnRecargarVocesQwen.disabled = !qwenOk;
+    if (qwenNoInstalado) qwenNoInstalado.classList.toggle("hidden", qwenOk);
+
     if (qwenHint) {
-      const qwenOk = Boolean(qwenInfo && qwenInfo.disponible);
       const gpuMsg = qwenInfo && qwenInfo.gpu && qwenInfo.gpu.mensaje ? ` · ${qwenInfo.gpu.mensaje}` : "";
       qwenHint.textContent = qwenOk
         ? `Usa un clip limpio de 3–15 s (.wav o .mp3) en voces/${gpuMsg}.`
-        : `Qwen3-TTS no está instalado (instálalo desde la pestaña Estado)${gpuMsg}.`;
+        : `Requiere instalación opcional desde la pestaña Estado${gpuMsg}.`;
     }
 
     selectVoz.disabled = false;
@@ -806,6 +871,7 @@
         cambiarVista("tts");
       }
     }
+    actualizarBloqueoQwenEnVista();
   }
 
   async function abrirWebVbCable() {
@@ -957,6 +1023,10 @@
   }
 
   async function enviarTexto(textoOpcional = null) {
+    if (modoActual === "qwen" && !qwenDisponibleActual) {
+      mostrarFeedback("No tienes instalado Qwen3-TTS. Revisa Estado para instalarlo.", true);
+      return;
+    }
     if (modoActual === "qwen" && !selectQwen.value) {
       mostrarFeedback("Seleccione la voz clonada.", true);
       return;
@@ -1238,9 +1308,17 @@
   btnRevisar.addEventListener("click", async () => {
     btnRevisar.disabled = true;
     btnRevisar.textContent = "Revisando...";
-    mostrarDiagFeedback("Comprobando VB-Cable, audífonos, TTS y Qwen3...");
+    mostrarDiagFeedback("Iniciando revisión de componentes...");
     try {
       await cargarEstado(true);
+      const items = [...listaDiag.querySelectorAll(".diag-item")];
+      for (const itemEl of items) {
+        const titulo = itemEl.querySelector(".diag-title")?.textContent || "componente";
+        itemEl.classList.add("is-scanning");
+        mostrarDiagFeedback(`Revisando ${titulo}...`);
+        await new Promise((resolve) => setTimeout(resolve, 145));
+        itemEl.classList.remove("is-scanning");
+      }
       const hora = new Date().toLocaleTimeString([], {
         hour: "2-digit",
         minute: "2-digit",
@@ -1346,6 +1424,80 @@
   tabEstado.addEventListener("click", () => cambiarVista("estado"));
   btnIrDiagnostico.addEventListener("click", () => cambiarVista("estado"));
   btnDescargarVbCableAlerta.addEventListener("click", () => abrirWebVbCable());
+
+  async function minimizarVentana() {
+    await api("/api/sistema/minimizar", { method: "POST" }).catch(() => {});
+  }
+
+  function abrirModalConfig() {
+    if (!modalConfig) return;
+    if (cfgFeedback) cfgFeedback.classList.add("hidden");
+    modalConfig.classList.remove("hidden");
+  }
+
+  function cerrarModalConfig() {
+    if (!modalConfig) return;
+    modalConfig.classList.add("hidden");
+  }
+
+  if (btnMinimizar) btnMinimizar.addEventListener("click", minimizarVentana);
+  if (btnCfgMinimizar) {
+    btnCfgMinimizar.addEventListener("click", () => {
+      cerrarModalConfig();
+      minimizarVentana();
+    });
+  }
+  if (btnConfig) btnConfig.addEventListener("click", abrirModalConfig);
+  if (btnCfgCerrar) btnCfgCerrar.addEventListener("click", cerrarModalConfig);
+  if (modalConfig) {
+    modalConfig.addEventListener("click", (ev) => {
+      if (ev.target === modalConfig) cerrarModalConfig();
+    });
+  }
+  if (btnCfgVoces) btnCfgVoces.addEventListener("click", abrirCarpetaVoces);
+  if (btnLimpiarCache) {
+    btnLimpiarCache.addEventListener("click", async () => {
+      try {
+        const res = await api("/api/cache/limpiar", { method: "POST" });
+        if (cfgFeedback) {
+          cfgFeedback.textContent = `Caché limpiada (${res.eliminados || 0} archivos eliminados).`;
+          cfgFeedback.classList.remove("error", "hidden");
+        }
+      } catch (err) {
+        if (cfgFeedback) {
+          cfgFeedback.textContent = err.message;
+          cfgFeedback.classList.add("error");
+          cfgFeedback.classList.remove("hidden");
+        }
+      }
+    });
+  }
+  if (btnSalirApp) {
+    btnSalirApp.addEventListener("click", async () => {
+      await api("/api/sistema/salir", { method: "POST" }).catch(() => {});
+      window.close();
+    });
+  }
+  if (btnCerrarApp) {
+    btnCerrarApp.addEventListener("click", async () => {
+      const ok = await confirmarCambioMotor(
+        "¿Cerrar VozChat?",
+        "Se detendrá el puente de voz y se cerrará la aplicación.",
+        "Sí, cerrar"
+      );
+      if (!ok) return;
+      await api("/api/sistema/salir", { method: "POST" }).catch(() => {});
+      window.close();
+    });
+  }
+  if (btnQwenIrEstado) {
+    btnQwenIrEstado.addEventListener("click", () => cambiarVista("estado"));
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && modalConfig && !modalConfig.classList.contains("hidden")) {
+      cerrarModalConfig();
+    }
+  });
 
   btnProbar.addEventListener("click", async () => {
     try {

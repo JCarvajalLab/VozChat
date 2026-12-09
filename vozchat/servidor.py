@@ -110,6 +110,8 @@ class EstadoServidor:
     voces_dir: Path = field(default_factory=carpeta_voces)
     qwen_dir: Path = field(default_factory=carpeta_qwen)
     on_top_callback: Callable[[bool], None] | None = None
+    minimizar_callback: Callable[[], None] | None = None
+    salir_callback: Callable[[], None] | None = None
     elegir_ruta_qwen_callback: Callable[[], str | None] | None = None
     elegir_carpeta_voz_callback: Callable[[], str | None] | None = None
     elegir_archivos_voz_callback: Callable[[], list[str]] | None = None
@@ -738,6 +740,29 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     @app.delete("/api/historial", dependencies=[Depends(verificar_token)])
     async def api_limpiar_historial() -> dict[str, bool]:
         estado_actual.historial.clear()
+        return {"ok": True}
+
+    @app.post("/api/cache/limpiar", dependencies=[Depends(verificar_token)])
+    async def api_limpiar_cache() -> dict[str, object]:
+        eliminados = estado_actual.cache.limpiar_todo()
+        return {"ok": True, "eliminados": eliminados}
+
+    @app.post("/api/sistema/minimizar", dependencies=[Depends(verificar_token)])
+    async def api_minimizar_ventana() -> dict[str, bool]:
+        if estado_actual.minimizar_callback is not None:
+            try:
+                estado_actual.minimizar_callback()
+            except Exception:  # noqa: BLE001
+                pass
+        return {"ok": True}
+
+    @app.post("/api/sistema/salir", dependencies=[Depends(verificar_token)])
+    async def api_salir_app() -> dict[str, bool]:
+        estado_actual.cola.limpiar_y_detener()
+        estado_actual.mezclador.detener()
+        await to_thread.run_sync(detener_worker_qwen)
+        if estado_actual.salir_callback is not None:
+            threading.Timer(0.12, estado_actual.salir_callback).start()
         return {"ok": True}
 
     @app.post("/api/voces/importar", dependencies=[Depends(verificar_token)])

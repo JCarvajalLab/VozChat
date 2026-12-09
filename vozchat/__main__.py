@@ -188,12 +188,16 @@ def _ejecutar_ventana(solo_web: bool = False, puerto: int | None = None) -> int:
     ventana = webview.create_window(
         "VozChat — Habla por VB-Cable",
         url,
-        width=960,
-        height=750,
+        width=980,
+        height=780,
         resizable=False,
+        frameless=True,
+        easy_drag=False,
         on_top=estado.siempre_visible,
     )
     estado.on_top_callback = lambda val: setattr(ventana, "on_top", bool(val))
+    estado.minimizar_callback = lambda: ventana.minimize()
+    estado.salir_callback = lambda: ventana.destroy()
 
     def _elegir_ruta_qwen() -> str | None:
         resultado = ventana.create_file_dialog(
