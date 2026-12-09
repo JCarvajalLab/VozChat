@@ -100,7 +100,12 @@
   let qwenRefTexts = {};
   let editandoRefQwen = false;
 
-  function confirmarCambioMotor(titulo, mensaje, textoConfirmar = "Sí, cambiar") {
+  function confirmarCambioMotor(
+    titulo,
+    mensaje,
+    textoConfirmar = "Sí, cambiar",
+    esPeligro = false
+  ) {
     if (!modalMotor || !modalMotorTitulo || !modalMotorTexto || !btnModalCancelar || !btnModalConfirmar) {
       return Promise.resolve(true);
     }
@@ -108,11 +113,15 @@
       modalMotorTitulo.textContent = titulo;
       modalMotorTexto.textContent = mensaje;
       btnModalConfirmar.textContent = textoConfirmar;
+      btnModalConfirmar.classList.toggle("btn-danger", esPeligro);
+      btnModalConfirmar.classList.toggle("btn-primary", !esPeligro);
       modalMotor.classList.remove("hidden");
 
       const limpiar = (aceptado) => {
         modalMotor.classList.add("hidden");
         btnModalConfirmar.textContent = "Sí, cambiar";
+        btnModalConfirmar.classList.remove("btn-danger");
+        btnModalConfirmar.classList.add("btn-primary");
         btnModalConfirmar.removeEventListener("click", onConfirmar);
         btnModalCancelar.removeEventListener("click", onCancelar);
         modalMotor.removeEventListener("click", onBackdrop);
@@ -431,6 +440,7 @@
 
   function mostrarFeedback(mensaje, esError = false) {
     feedback.textContent = mensaje;
+    feedback.title = mensaje || "";
     feedback.classList.toggle("error", esError);
   }
 
@@ -1482,7 +1492,8 @@
       const ok = await confirmarCambioMotor(
         "¿Cerrar VozChat?",
         "Se detendrá el puente de voz y se cerrará la aplicación.",
-        "Sí, cerrar"
+        "Sí, cerrar",
+        true
       );
       if (!ok) return;
       await api("/api/sistema/salir", { method: "POST" }).catch(() => {});

@@ -7,7 +7,14 @@ from pathlib import Path
 
 from vozchat.config import validar_texto
 
-FRASES_POR_DEFECTO = ["jaja", "espera", "gg", "no puedo hablar"]
+FRASES_POR_DEFECTO = [
+    "Sí",
+    "No",
+    "Jajaja",
+    "Esperen",
+    "No puedo hablar, pero los escucho",
+    "Ya vuelvo",
+]
 MAX_FRASES_RAPIDAS = 12
 
 
