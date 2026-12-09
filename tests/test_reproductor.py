@@ -96,3 +96,57 @@ def test_normalizar_audio_y_aplicar_volumen_perceptual():
     al_50 = reproductor.aplicar_volumen(norm_alto, volumen=0.5)
     assert float(np.mean(al_50)) < 0.06
     assert float(np.max(np.abs(reproductor.aplicar_volumen(norm_alto, volumen=0.0)))) == 0.0
+
+
+def test_reproducir_pcm_aplica_volumen_en_vivo_por_bloque(monkeypatch):
+    bloques = []
+    volumen_actual = {"valor": 1.0}
+
+    class FakeStream:
+        def __init__(self, **kwargs):
+            self.callback = kwargs["callback"]
+            self.finished_callback = kwargs["finished_callback"]
+
+        def __enter__(self):
+            bloque1 = np.zeros((4, 2), dtype=np.float32)
+            self.callback(bloque1, 4, None, None)
+            bloques.append(bloque1.copy())
+
+            volumen_actual["valor"] = 0.0
+            bloque2 = np.zeros((4, 2), dtype=np.float32)
+            self.callback(bloque2, 4, None, None)
+            bloques.append(bloque2.copy())
+
+            volumen_actual["valor"] = 0.5
+            bloque3 = np.zeros((4, 2), dtype=np.float32)
+            try:
+                self.callback(bloque3, 4, None, None)
+            except StopIteration:
+                pass
+            bloques.append(bloque3.copy())
+            self.finished_callback()
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    fake_sd = SimpleNamespace(
+        OutputStream=FakeStream,
+        CallbackStop=StopIteration,
+        query_devices=lambda _dev: {"default_samplerate": 24000},
+        PortAudioError=_FakePortAudioError,
+    )
+    monkeypatch.setattr(reproductor, "sd", fake_sd)
+
+    muestras = np.ones(10, dtype=np.float32) * 0.5
+    reproductor.reproducir_pcm(
+        muestras,
+        frecuencia=24000,
+        dispositivo=2,
+        obtener_volumen=lambda: volumen_actual["valor"],
+    )
+
+    assert np.allclose(bloques[0], 0.5)
+    assert np.allclose(bloques[1], 0.0)
+    assert np.allclose(bloques[2][:2], 0.5 * (0.5 ** 1.7), atol=1e-4)
+    assert np.allclose(bloques[2][2:], 0.0)

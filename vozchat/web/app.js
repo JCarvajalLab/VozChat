@@ -1189,16 +1189,24 @@
     });
   });
 
+  let ultimoEnvioVol = 0;
   let timerVolumen = null;
+  const enviarVolumenEnVivo = () => {
+    ultimoEnvioVol = Date.now();
+    api("/api/config", {
+      method: "POST",
+      body: JSON.stringify({ volumen: Number(rangeVolumen.value) / 100 }),
+    }).catch(() => {});
+  };
   rangeVolumen.addEventListener("input", () => {
     valVolumen.textContent = `${rangeVolumen.value}%`;
     clearTimeout(timerVolumen);
-    timerVolumen = setTimeout(() => {
-      api("/api/config", {
-        method: "POST",
-        body: JSON.stringify({ volumen: Number(rangeVolumen.value) / 100 }),
-      }).catch(() => {});
-    }, 120);
+    const transcurrido = Date.now() - ultimoEnvioVol;
+    if (transcurrido >= 50) {
+      enviarVolumenEnVivo();
+    } else {
+      timerVolumen = setTimeout(enviarVolumenEnVivo, 50 - transcurrido);
+    }
   });
   rangeVolumen.addEventListener("change", async () => {
     clearTimeout(timerVolumen);

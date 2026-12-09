@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -48,15 +49,22 @@ def normalizar_audio(
     return np.clip(datos * ganancia, -1.0, 1.0).astype(np.float32)
 
 
+def calcular_factor_volumen(volumen: float = 1.0) -> float:
+    """Convierte el volumen [0.0, 2.0] en ganancia perceptual."""
+    nivel = max(0.0, min(2.0, float(volumen)))
+    if nivel == 0.0:
+        return 0.0
+    return nivel ** 1.7 if nivel < 1.0 else nivel
+
+
 def aplicar_volumen(muestras: np.ndarray, volumen: float = 1.0) -> np.ndarray:
     """Escala la amplitud usando curva perceptual en [0, 1] y lineal hasta 2.0."""
-    nivel = max(0.0, min(2.0, float(volumen)))
+    factor = calcular_factor_volumen(volumen)
     datos = np.asarray(muestras, dtype=np.float32)
-    if nivel == 0.0:
+    if factor == 0.0:
         return np.zeros_like(datos, dtype=np.float32)
-    if nivel == 1.0:
+    if factor == 1.0:
         return datos
-    factor = nivel ** 1.7 if nivel < 1.0 else nivel
     return np.clip(datos * factor, -1.0, 1.0).astype(np.float32)
 
 
@@ -96,6 +104,7 @@ def _reproducir_en_stream(
     frecuencia: int,
     dispositivo: int | None,
     evento_detener: threading.Event,
+    obtener_volumen: Callable[[], float] | None = None,
 ) -> None:
     """Reproduce usando OutputStream con callback (como sd.play) y frecuencia nativa."""
     estereo = _preparar_estereo(datos)
@@ -120,12 +129,19 @@ def _reproducir_en_stream(
         inicio = estado["pos"]
         fin = inicio + frames
         trozo = estereo[inicio:fin]
-        if len(trozo) < frames:
-            outdata[: len(trozo)] = trozo
-            outdata[len(trozo) :] = 0
+        n = len(trozo)
+        factor = calcular_factor_volumen(obtener_volumen()) if obtener_volumen is not None else 1.0
+        if n > 0:
+            if factor == 0.0:
+                outdata[:n] = 0
+            elif factor == 1.0:
+                outdata[:n] = trozo
+            else:
+                np.clip(trozo * factor, -1.0, 1.0, out=outdata[:n])
+        if n < frames:
+            outdata[n:] = 0
             estado["pos"] = len(estereo)
             raise callback_stop()
-        outdata[:] = trozo
         estado["pos"] = fin
 
     with audio_sd.OutputStream(
@@ -147,6 +163,7 @@ def reproducir_pcm(
     bloquear: bool = True,
     volumen: float = 1.0,
     dispositivo_monitor: int | None = None,
+    obtener_volumen: Callable[[], float] | None = None,
 ) -> None:
     """Reproduce muestras PCM en el dispositivo principal y opcionalmente en audífonos."""
     if muestras is None or len(muestras) == 0:
@@ -156,20 +173,37 @@ def reproducir_pcm(
 
     audio_sd = _obtener_sd()
     error_portaudio = getattr(audio_sd, "PortAudioError", RuntimeError)
-    datos = aplicar_volumen(muestras, volumen=volumen)
+    usa_stream = hasattr(audio_sd, "OutputStream")
+    datos = (
+        np.asarray(muestras, dtype=np.float32)
+        if (usa_stream and obtener_volumen is not None)
+        else aplicar_volumen(muestras, volumen=volumen)
+    )
     _EVENTO_DETENER.clear()
 
     if dispositivo_monitor is None or dispositivo_monitor == dispositivo:
         try:
-            if hasattr(audio_sd, "OutputStream"):
+            if usa_stream:
                 if bloquear:
                     _reproducir_en_stream(
-                        audio_sd, datos, frecuencia, dispositivo, _EVENTO_DETENER
+                        audio_sd,
+                        datos,
+                        frecuencia,
+                        dispositivo,
+                        _EVENTO_DETENER,
+                        obtener_volumen=obtener_volumen,
                     )
                 else:
                     threading.Thread(
                         target=_reproducir_en_stream,
-                        args=(audio_sd, datos, frecuencia, dispositivo, _EVENTO_DETENER),
+                        args=(
+                            audio_sd,
+                            datos,
+                            frecuencia,
+                            dispositivo,
+                            _EVENTO_DETENER,
+                            obtener_volumen,
+                        ),
                         daemon=True,
                     ).start()
             else:
@@ -184,7 +218,14 @@ def reproducir_pcm(
 
     def _run(dev: int | None) -> None:
         try:
-            _reproducir_en_stream(audio_sd, datos, frecuencia, dev, _EVENTO_DETENER)
+            _reproducir_en_stream(
+                audio_sd,
+                datos,
+                frecuencia,
+                dev,
+                _EVENTO_DETENER,
+                obtener_volumen=obtener_volumen,
+            )
         except Exception as exc:  # noqa: BLE001
             errores.append(exc)
 

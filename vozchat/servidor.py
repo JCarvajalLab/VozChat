@@ -145,6 +145,7 @@ class EstadoServidor:
         self.cola = ColaMensajes(
             al_error=lambda exc: print(f"[VozChat audio] {exc}", flush=True),
             mezclador=self.mezclador,
+            obtener_volumen=lambda: self.volumen,
         )
         if self.salida_id is None:
             try:
