@@ -39,7 +39,7 @@
   - Revisar y mergear el PR de `feature/ux-accesibilidad` → `develop` (y luego `develop` → `main` cuando corresponda liberar).
 - **Siguiente iteración planificada:**
   1. Instalador Windows (`VozChat-Setup.exe` con Inno Setup y descarga opcional de `.venv-qwen` sin depender de Python preinstalado).
-  2. Selector funcional de idioma (`Español` / `English`).
+  2. Selector funcional de idioma (`Español` / `English`) junto con filtro de idioma de voces en `edge-tts` (`Español`, `English`, `Multilingual`, `Todos`: inglés, japonés, portugués, francés, etc., ya que el catálogo global está disponible para todos los usuarios).
 
 ---
 
