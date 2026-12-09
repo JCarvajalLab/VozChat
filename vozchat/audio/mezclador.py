@@ -18,8 +18,8 @@ from vozchat.audio.reproductor import (
 )
 
 _BLOQUE_FRAMES = 512
-_LATENCIA_STREAM = 0.018
-_LATENCIA_RESPALDO = 0.05
+_LATENCIA_STREAM = 0.035
+_LATENCIA_RESPALDO = 0.06
 _VACIO_ESTEREO = np.zeros((0, 2), dtype=np.float32)
 
 
@@ -100,7 +100,7 @@ class MezcladorMicrofono:
         if self._frecuencia_entrada != self._frecuencia_salida:
             estereo = _remuestrear(estereo, self._frecuencia_entrada, self._frecuencia_salida)
         if len(estereo) > 0:
-            max_frames = max(_BLOQUE_FRAMES * 2, int(self._frecuencia_salida * 0.035))
+            max_frames = max(_BLOQUE_FRAMES * 2, int(self._frecuencia_salida * 0.05))
             with self._mic_lock:
                 self._cola_mic.append(estereo)
                 total = sum(len(c) for c in self._cola_mic) + len(self._mic_residual)
