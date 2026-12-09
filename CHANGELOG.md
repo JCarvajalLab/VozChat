@@ -5,6 +5,20 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+### Added
+- **Guía rápida y accesibilidad (`vozchat/web/`):**
+  - Botón `?` en barra superior con modal de Guía rápida de 3 pasos (`CABLE Output` en Discord, `Enter` / `Shift+Clic` y atajos `Ctrl+Shift+Espacio` / `Esc`).
+  - Foco seguro en **Cancelar** para modales de peligro, focus trap con `Tab` en modales, `:focus-visible` en interruptor *Siempre en primer plano*, `role="tablist"` / `role="tab"` con flechas `←`/`→` y `role="progressbar"`.
+  - Botones `‹`/`›` en frases rápidas al desbordar horizontalmente y `Shift+Clic` para cargar frase en la caja sin reproducirla.
+- **Audio normalizado y volumen en vivo (`vozchat/audio/`, `vozchat/cola.py`):**
+  - `normalizar_audio()` equilibrando sonoridad base entre voces, curva perceptual (`nivel ** 1.7`) y ganancia por bloque en vivo (`obtener_volumen`) en VB-Cable y **Escucharme**.
+
+### Changed
+- Selector de voces ordenado alfabéticamente como `País · Nombre (código)` (ej. `México · Jorge (es-MX)`).
+- Barra de progreso vuelve automáticamente a `Listo para hablar` (`0% · 0.0 s`) tras `1.8 s` de completar, `Detener` se deshabilita en reposo, `#badge-cola` permanece visible mientras hay pendientes, contador estable en 1 línea con aviso amarillo/rojo y `#feedback-msg` de hasta 2 líneas.
+- `modal-config` agrupado en *Comportamiento* y *Archivos y mantenimiento* (sin selector de idioma deshabilitado ni *Restablecer* duplicado), confirmación modal unificada al desinstalar Qwen3 y guía directa hacia `Abrir` si no hay clips en `voces/`.
+- Suite ampliada a **60 pruebas (`pytest`)** en verde y auditoría Impeccable Critique subida de `26/40` a **`37/40 (92.5%)`**.
+
 ## [1.2.0] - 2026-12-08
 
 ### Added
