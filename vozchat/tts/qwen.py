@@ -113,19 +113,59 @@ def guardar_texto_referencia_qwen(
     return txt_path
 
 
+def _detectar_gpu_no_nvidia() -> str | None:
+    """Consulta el nombre de GPU en Windows cuando no hay NVIDIA CUDA disponible."""
+    if sys.platform != "win32":
+        return None
+    try:
+        res = subprocess.run(
+            [
+                "powershell",
+                "-NoProfile",
+                "-Command",
+                "(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name) -join '|'",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+            creationflags=_SUBPROCESS_FLAGS,
+        )
+    except Exception:  # noqa: BLE001
+        return None
+
+    if res.returncode != 0 or not res.stdout.strip():
+        return None
+
+    nombres = [n.strip() for n in res.stdout.strip().split("|") if n.strip()]
+    prioridad = [
+        n
+        for n in nombres
+        if any(tag in n.lower() for tag in ("amd", "radeon", "intel", "arc"))
+    ]
+    return (prioridad[0] if prioridad else nombres[0]) if nombres else None
+
+
 def detectar_gpu_vram(forzar: bool = False) -> dict[str, object]:
     """Detecta GPU NVIDIA y VRAM vía nvidia-smi para recomendar el mejor modo."""
     global _GPU_CACHE  # noqa: PLW0603
     if _GPU_CACHE is not None and not forzar:
         return dict(_GPU_CACHE)
 
-    sin_gpu: dict[str, object] = {
-        "disponible": False,
-        "nombre": None,
-        "vram_gb": 0.0,
-        "recomendacion": "tts",
-        "mensaje": "Sin GPU NVIDIA CUDA detectada — Recomendado: pestaña TTS (Edge-TTS / Piper)",
-    }
+    def _sin_nvidia() -> dict[str, object]:
+        gpu_alterna = _detectar_gpu_no_nvidia()
+        msg = (
+            f"{gpu_alterna} (no compatible: Qwen3 requiere NVIDIA CUDA) — Usa la pestaña TTS"
+            if gpu_alterna
+            else "Sin GPU NVIDIA CUDA detectada — Recomendado: pestaña TTS (Edge-TTS / Piper)"
+        )
+        return {
+            "disponible": False,
+            "nombre": gpu_alterna,
+            "vram_gb": 0.0,
+            "recomendacion": "tts",
+            "mensaje": msg,
+        }
 
     try:
         res = subprocess.run(
@@ -141,16 +181,19 @@ def detectar_gpu_vram(forzar: bool = False) -> dict[str, object]:
             creationflags=_SUBPROCESS_FLAGS,
         )
     except Exception:  # noqa: BLE001
+        sin_gpu = _sin_nvidia()
         _GPU_CACHE = sin_gpu
         return dict(sin_gpu)
 
     if res.returncode != 0 or not res.stdout.strip():
+        sin_gpu = _sin_nvidia()
         _GPU_CACHE = sin_gpu
         return dict(sin_gpu)
 
     primera = res.stdout.strip().splitlines()[0]
     partes = primera.split(",", 1)
     if len(partes) != 2:
+        sin_gpu = _sin_nvidia()
         _GPU_CACHE = sin_gpu
         return dict(sin_gpu)
 
@@ -158,6 +201,7 @@ def detectar_gpu_vram(forzar: bool = False) -> dict[str, object]:
     try:
         vram_mib = float(partes[1].strip())
     except ValueError:
+        sin_gpu = _sin_nvidia()
         _GPU_CACHE = sin_gpu
         return dict(sin_gpu)
 

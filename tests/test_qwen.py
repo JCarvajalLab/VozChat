@@ -247,6 +247,22 @@ def test_detectar_gpu_vram_clasifica_modos(monkeypatch):
     assert g0["recomendacion"] == "tts"
 
 
+def test_detectar_gpu_vram_reporta_gpu_amd_no_compatible(monkeypatch):
+    def fake_run(cmd, **_kw):
+        if cmd[0] == "nvidia-smi":
+            return SimpleNamespace(returncode=1, stdout="", stderr="")
+        return SimpleNamespace(returncode=0, stdout="AMD Radeon RX 7800 XT\n", stderr="")
+
+    monkeypatch.setattr(qwen.sys, "platform", "win32")
+    monkeypatch.setattr(qwen.subprocess, "run", fake_run)
+    g_amd = qwen.detectar_gpu_vram(forzar=True)
+    assert g_amd["disponible"] is False
+    assert g_amd["nombre"] == "AMD Radeon RX 7800 XT"
+    assert g_amd["vram_gb"] == 0.0
+    assert g_amd["recomendacion"] == "tts"
+    assert "NVIDIA CUDA" in str(g_amd["mensaje"])
+
+
 def test_servidor_qwen_encola_audio_completo_continuo_y_guarda_cache(monkeypatch, tmp_path):
     client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
     estado.limitador.max_por_segundo = 20
