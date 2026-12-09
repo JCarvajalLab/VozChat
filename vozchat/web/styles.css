@@ -358,7 +358,7 @@ textarea {
 
 .composer-card #texto-input {
   flex: 1;
-  min-height: 58px;
+  min-height: 52px;
 }
 
 .card {
@@ -399,20 +399,30 @@ textarea {
 
 .quick-chips {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
+  overflow-x: auto;
+  min-width: 0;
+  flex: 1;
+  scrollbar-width: none;
+}
+
+.quick-chips::-webkit-scrollbar {
+  display: none;
 }
 
 .quick-chip {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 11px;
+  padding: 3px 10px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: var(--surface-alt);
   color: var(--text);
-  font-size: 0.82rem;
+  font-size: 0.79rem;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: border-color 140ms ease, background 140ms ease;
 }
