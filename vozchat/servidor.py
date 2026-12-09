@@ -40,7 +40,7 @@ from vozchat.cache import CacheAudio
 from vozchat.cola import ColaMensajes, ElementoCola
 from vozchat.config import Configuracion, LimitadorTasa, validar_texto
 from vozchat.diagnostico import URL_DESCARGA_VBCABLE, ejecutar_diagnostico
-from vozchat.frases import cargar_frases_rapidas, guardar_frases_rapidas
+from vozchat.frases import FRASES_POR_DEFECTO, cargar_frases_rapidas, guardar_frases_rapidas
 from vozchat.ortografia import sugerir_correcciones
 from vozchat.rutas import (
     carpeta_cache,
@@ -729,6 +729,13 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     async def api_guardar_frases(body: SolicitudFrases) -> dict[str, object]:
         estado_actual.frases_rapidas = guardar_frases_rapidas(
             estado_actual.frases_path, body.frases
+        )
+        return {"ok": True, "frases": list(estado_actual.frases_rapidas)}
+
+    @app.post("/api/frases/restablecer", dependencies=[Depends(verificar_token)])
+    async def api_restablecer_frases() -> dict[str, object]:
+        estado_actual.frases_rapidas = guardar_frases_rapidas(
+            estado_actual.frases_path, list(FRASES_POR_DEFECTO)
         )
         return {"ok": True, "frases": list(estado_actual.frases_rapidas)}
 

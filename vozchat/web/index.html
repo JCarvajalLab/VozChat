@@ -88,6 +88,7 @@
           <div id="editor-frases" class="phrase-editor hidden">
             <input id="input-nueva-frase" type="text" maxlength="80" placeholder="Nueva frase rápida (ej. ya vuelvo)">
             <button id="btn-agregar-frase" class="btn btn-secondary btn-xs" type="button">Agregar</button>
+            <button id="btn-restablecer-frases" class="btn btn-ghost btn-xs" type="button" title="Restaurar frases predeterminadas">Restablecer</button>
           </div>
 
           <label for="texto-input" class="sr-only">Escribe lo que quieres decir</label>
@@ -401,6 +402,14 @@
             <span class="cfg-desc">Clips de Qwen3 (.wav/.mp3) y modelos offline</span>
           </div>
           <button id="btn-cfg-voces" class="btn btn-secondary btn-xs" type="button">Abrir voces/</button>
+        </div>
+
+        <div class="cfg-row">
+          <div class="cfg-info">
+            <span class="cfg-label">Frases rápidas</span>
+            <span class="cfg-desc">Vuelve a cargar las frases rápidas predeterminadas</span>
+          </div>
+          <button id="btn-cfg-restablecer-frases" class="btn btn-secondary btn-xs" type="button">Restablecer</button>
         </div>
 
         <div class="cfg-row">

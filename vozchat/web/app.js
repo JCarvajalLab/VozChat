@@ -47,6 +47,8 @@
   const editorFrases = document.getElementById("editor-frases");
   const inputNuevaFrase = document.getElementById("input-nueva-frase");
   const btnAgregarFrase = document.getElementById("btn-agregar-frase");
+  const btnRestablecerFrases = document.getElementById("btn-restablecer-frases");
+  const btnCfgRestablecerFrases = document.getElementById("btn-cfg-restablecer-frases");
   const listaHistorial = document.getElementById("lista-historial");
   const btnLimpiarHistorial = document.getElementById("btn-limpiar-historial");
   const listaDiag = document.getElementById("lista-diagnostico");
@@ -1463,6 +1465,33 @@
       if (ev.target === modalConfig) cerrarModalConfig();
     });
   }
+  async function restablecerFrasesPorDefecto() {
+    try {
+      const data = await api("/api/frases/restablecer", { method: "POST" });
+      frasesRapidas = data.frases || [];
+      renderFrases();
+      mostrarFeedback("Frases rápidas restablecidas a las predeterminadas.");
+      if (cfgFeedback) {
+        cfgFeedback.textContent = "Frases rápidas restablecidas.";
+        cfgFeedback.classList.remove("error", "hidden");
+      }
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+      if (cfgFeedback) {
+        cfgFeedback.textContent = err.message;
+        cfgFeedback.classList.add("error");
+        cfgFeedback.classList.remove("hidden");
+      }
+    }
+  }
+
+  if (btnRestablecerFrases) {
+    btnRestablecerFrases.addEventListener("click", restablecerFrasesPorDefecto);
+  }
+  if (btnCfgRestablecerFrases) {
+    btnCfgRestablecerFrases.addEventListener("click", restablecerFrasesPorDefecto);
+  }
+
   if (btnCfgVoces) btnCfgVoces.addEventListener("click", abrirCarpetaVoces);
   if (btnLimpiarCache) {
     btnLimpiarCache.addEventListener("click", async () => {
