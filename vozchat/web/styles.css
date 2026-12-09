@@ -405,17 +405,28 @@ textarea {
   overflow-y: hidden;
   min-width: 0;
   flex: 1;
-  padding-bottom: 4px;
-  scrollbar-width: thin;
+  padding-bottom: 3px;
+  scrollbar-width: none;
+  scroll-behavior: smooth;
+  -webkit-mask-image: linear-gradient(to right, #000 93%, transparent);
+  mask-image: linear-gradient(to right, #000 93%, transparent);
 }
 
 .quick-chips::-webkit-scrollbar {
-  height: 4px;
+  height: 3px;
+}
+
+.quick-chips::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .quick-chips::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.32);
+  background: transparent;
   border-radius: 999px;
+}
+
+.quick-chips:hover::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.26);
 }
 
 .quick-chip {

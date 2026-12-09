@@ -1160,7 +1160,8 @@
       (ev) => {
         if (ev.deltaY !== 0 && listaFrases.scrollWidth > listaFrases.clientWidth) {
           ev.preventDefault();
-          listaFrases.scrollLeft += ev.deltaY;
+          const paso = Math.sign(ev.deltaY) * Math.min(48, Math.max(24, Math.abs(ev.deltaY) * 0.35));
+          listaFrases.scrollBy({ left: paso, behavior: "smooth" });
         }
       },
       { passive: false }
