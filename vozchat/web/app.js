@@ -518,7 +518,6 @@
         textoInput.focus();
         textoInput.setSelectionRange(textoInput.value.length, textoInput.value.length);
         revisarOrtografia();
-        enviarTexto(item.texto);
       });
       li.appendChild(btn);
       listaHistorial.appendChild(li);

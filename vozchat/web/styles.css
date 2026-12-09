@@ -358,7 +358,7 @@ textarea {
 
 .composer-card #texto-input {
   flex: 1;
-  min-height: 86px;
+  min-height: 58px;
 }
 
 .card {
