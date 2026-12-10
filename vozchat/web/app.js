@@ -198,7 +198,7 @@
       btnDetener.disabled = bloquear || (!hablarAbortController && !timerPollingCola);
     }
     if (btnEditarFrases) btnEditarFrases.disabled = bloquear;
-    if (selectMicrofono) selectMicrofono.disabled = bloquear;
+    if (selectMicrofono) selectMicrofono.disabled = bloquear || !vbCableDisponibleActual;
     if (btnSilenciarMicro) btnSilenciarMicro.disabled = bloquear || !microActivoActual;
     if (selectMonitor) selectMonitor.disabled = bloquear;
     if (rangeVolumen) rangeVolumen.disabled = bloquear;
@@ -809,26 +809,36 @@
     selectMicrofono.innerHTML = "";
     const optOff = document.createElement("option");
     optOff.value = "";
-    optOff.textContent = "Desactivado (solo texto)";
+    optOff.textContent = vbCableDisponibleActual
+      ? "Desactivado (solo texto)"
+      : "VB-Cable no instalado";
     selectMicrofono.appendChild(optOff);
 
-    for (const dev of microfonos || []) {
-      if (dev.es_vb_cable || dev.es_virtual) continue;
-      const opt = document.createElement("option");
-      opt.value = String(dev.indice);
-      opt.textContent = dev.es_predeterminado
-        ? `${dev.nombre} (Principal de Windows)`
-        : dev.nombre;
-      if (microfonoId !== null && microfonoId !== undefined && dev.indice === microfonoId) {
-        opt.selected = true;
+    if (vbCableDisponibleActual) {
+      for (const dev of microfonos || []) {
+        if (dev.es_vb_cable || dev.es_virtual) continue;
+        const opt = document.createElement("option");
+        opt.value = String(dev.indice);
+        opt.textContent = dev.es_predeterminado
+          ? `${dev.nombre} (Principal de Windows)`
+          : dev.nombre;
+        if (microfonoId !== null && microfonoId !== undefined && dev.indice === microfonoId) {
+          opt.selected = true;
+        }
+        selectMicrofono.appendChild(opt);
       }
-      selectMicrofono.appendChild(opt);
+      selectMicrofono.title = "";
+    } else {
+      selectMicrofono.title = "Instala VB-Cable (CABLE Input) para usar el puente de micrófono";
     }
 
+    const bloquearPorModo = vistaActual === "qwen" && !qwenDisponibleActual;
+    selectMicrofono.disabled = bloquearPorModo || !vbCableDisponibleActual;
+
     microSilenciadoActual = Boolean(silenciado);
-    const activo = microfonoId !== null && microfonoId !== undefined;
+    const activo = vbCableDisponibleActual && microfonoId !== null && microfonoId !== undefined;
     microActivoActual = activo;
-    btnSilenciarMicro.disabled = !activo || (vistaActual === "qwen" && !qwenDisponibleActual);
+    btnSilenciarMicro.disabled = !activo || bloquearPorModo;
     btnSilenciarMicro.textContent = microSilenciadoActual
       ? "Micro silenciado"
       : "Silenciar micro";
@@ -1239,6 +1249,7 @@
   }
 
   let qwenActualizacion = null;
+  let vbCableDisponibleActual = true;
   let actualizacionRemotaInfo = null;
   let ultimoDiagnostico = [];
   let urlActualizacionRemota = "";
@@ -1318,6 +1329,7 @@
       actualizarColaBadge(data.cola.pendientes || 0);
     }
 
+    vbCableDisponibleActual = Boolean((data.dispositivos || []).some((d) => d.es_vb_cable));
     renderMonitor(data.dispositivos, data.config.monitor_id);
     renderMicrofono(
       data.microfonos,
