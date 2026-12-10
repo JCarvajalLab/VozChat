@@ -81,3 +81,16 @@ class CacheAudio:
     def limpiar(self) -> None:
         """Vacía la caché en memoria."""
         self._memoria.clear()
+
+    def limpiar_todo(self) -> int:
+        """Vacía la caché en memoria y elimina los archivos .npz en disco."""
+        self._memoria.clear()
+        eliminados = 0
+        if self.directorio is not None and self.directorio.exists():
+            for archivo in self.directorio.glob("*.npz"):
+                try:
+                    archivo.unlink()
+                    eliminados += 1
+                except Exception:  # noqa: BLE001
+                    pass
+        return eliminados

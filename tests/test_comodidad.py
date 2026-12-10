@@ -37,6 +37,18 @@ def test_frases_rapidas_carga_defecto_y_persiste_sin_duplicados(tmp_path):
     assert cargar_frases_rapidas(ruta) == ["gg", "espera"]
 
 
+def test_servidor_restablecer_frases_rapidas(monkeypatch, tmp_path):
+    from tests.test_servidor import _crear_cliente
+
+    client, estado = _crear_cliente(monkeypatch, tmp_path=tmp_path)
+    headers = {"X-VozChat-Token": estado.token}
+    client.put("/api/frases", json={"frases": ["custom"]}, headers=headers)
+
+    r = client.post("/api/frases/restablecer", headers=headers)
+    assert r.status_code == 200
+    assert r.json()["frases"] == FRASES_POR_DEFECTO
+
+
 def test_cola_mensajes_reproduce_en_orden(monkeypatch):
     import vozchat.cola as cola_mod
 

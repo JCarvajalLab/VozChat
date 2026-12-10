@@ -4,21 +4,25 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/JCarvajalLab/VozChat/actions/workflows/ci.yml/badge.svg)](https://github.com/JCarvajalLab/VozChat/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/Release-v0.5.0-6366f1.svg)](https://github.com/JCarvajalLab/VozChat/releases)
+[![Release](https://img.shields.io/badge/Release-v1.3.0-6366f1.svg)](https://github.com/JCarvajalLab/VozChat/releases)
 
-**Escribe texto en una ventana local y reprodúcelo por el micrófono virtual VB-Cable o los altavoces del PC.**  
+**Escribe texto en una ventana local moderna — o mezcla tu micrófono real en vivo — y reprodúcelo por el micrófono virtual VB-Cable o los altavoces del PC.**  
 Ideal para comunicarte en Discord, juegos, videollamadas y como **herramienta gratuita de accesibilidad** para personas mudas, con afonía o dificultades del habla. 100% gratuito, local y open source.
 
-> **Versión actual:** [`v0.5.0`](https://github.com/JCarvajalLab/VozChat/releases/tag/v0.5.0) — Consulta la guía paso a paso en [`docs/INSTALACION.md`](docs/INSTALACION.md), o revisa [`docs/HISTORIAL.md`](docs/HISTORIAL.md), [`CHANGELOG.md`](CHANGELOG.md) y [`docs/PLAN.md`](docs/PLAN.md).
+![Vista previa de VozChat](docs/img/vozchat-preview.png)
+
+> **Versión actual:** [`v1.3.0`](https://github.com/JCarvajalLab/VozChat/releases) — Consulta la guía paso a paso en [`docs/INSTALACION.md`](docs/INSTALACION.md), o revisa [`docs/HISTORIAL.md`](docs/HISTORIAL.md), [`CHANGELOG.md`](CHANGELOG.md) y [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Descarga
 
-- **Descarga directa (Windows 64 bits):** [`VozChat.exe` (`v0.5.0`, ~46 MB)](https://github.com/JCarvajalLab/VozChat/releases/download/v0.5.0/VozChat.exe)
-- **Notas de la versión y archivos:** [GitHub Releases — `v0.5.0`](https://github.com/JCarvajalLab/VozChat/releases/tag/v0.5.0)
+- **Instalador Windows (Recomendado — 64 bits):** [`VozChat-Setup.exe` (`v1.3.0`, ~48 MB)](https://github.com/JCarvajalLab/VozChat/releases/latest)
+  - Instala en `C:\VozChat\`, crea acceso directo en Escritorio y Menú Inicio, incluye desinstalador completo (preguntando si conservar tus `voces/`), ofrece instalar **Qwen3-TTS** sin requerir Python previo y permite **actualizar en 2 clics**.
+- **Ejecutable portable (sin instalar):** [`VozChat.exe` (`v1.3.0`, ~46.5 MB)](https://github.com/JCarvajalLab/VozChat/releases/latest)
+- **Notas de la versión y archivos:** [GitHub Releases](https://github.com/JCarvajalLab/VozChat/releases)
 
-1. Guarda `VozChat.exe` en una carpeta propia (ej. `C:\VozChat\`).
+1. Ejecuta **`VozChat-Setup.exe`** (o guarda `VozChat.exe` en una carpeta propia como `C:\VozChat\`).
 2. Instala **[VB-Cable](https://vb-audio.com/Cable/)** (requiere administrador y reinicio).
-3. Abre `VozChat.exe` y selecciona **`CABLE Output`** como micrófono en Discord o tu juego.
+3. Abre **VozChat** y selecciona **`CABLE Output`** como micrófono en Discord o tu juego (pulsa **`?`** arriba en cualquier momento para ver la guía rápida de 3 pasos).
 
 ---
 
@@ -31,62 +35,65 @@ Ideal para comunicarte en Discord, juegos, videollamadas y como **herramienta gr
 
 *Diagrama generado con [stack-diagram](https://github.com/caru-ini/stack-diagram) (íconos: svgl / devicon / Lucide).*
 
-1. Escribes una frase en **VozChat** y presionas **Enter** (o usas `Ctrl+Shift+Espacio` para traer la ventana al frente).
-2. El servidor local (`127.0.0.1`) genera el audio base con **Edge TTS** (online) o **Piper** (respaldo offline).
-3. *(Opcional)* Si eliges un modelo en `voces/`, el **RVC Worker** (`.venv-rvc`) convierte el timbre de la voz en GPU.
-4. El audio se envía a **CABLE Input** (VB-Cable) y sale por **CABLE Output**, el micrófono que seleccionas en Discord o tus juegos.
+1. Escribes una frase en **VozChat** (o activas **Mi micrófono** para mezclar tu micro real en vivo) y presionas **Enter** (o usas `Ctrl+Shift+Espacio` para traer la ventana al frente y `Esc` para detener).
+2. En la pestaña **TTS**, el servidor local (`127.0.0.1`) normaliza el volumen base entre voces y genera la voz con **Edge TTS** (online, ordenada por país) o **Piper** (respaldo offline).
+3. *(Opcional)* En la pestaña **Qwen3**, eliges un clip corto en `voces/` y **Qwen3-TTS 0.6B** (`.venv-qwen`) clona esa voz en GPU NVIDIA (`faster-qwen3-tts` con CUDA Graphs o modo Estándar según tu barra de VRAM `0–12 GB`). Al volver a **TTS**, libera la VRAM automáticamente.
+4. El mezclador envía tanto la voz generada como tu micrófono (con botón **Silenciar micro**, altímetro en vivo y volumen perceptual en tiempo real) a **CABLE Input** (VB-Cable) y sale por **CABLE Output** hacia Discord o juegos.
+5. **Aviso gratuito de actualizaciones:** al iniciar, VozChat consulta GitHub Releases en segundo plano sin bloquear y te avisa arriba (y en **Estado**) cuando haya una versión nueva.
 
 > [!NOTE]
-> **Cómo funciona la voz personalizada (Edge TTS + RVC):**  
-> RVC no sintetiza texto por sí solo; convierte el **timbre** encima de la voz base generada por `edge-tts` (`es-MX-JorgeNeural` por defecto) o `Piper`. Por eso, **las pausas, la velocidad y la entonación provienen de esa voz base** y pueden sonar distintas a la voz original del personaje. Puedes afinar el resultado con **Tono RVC** (semitonos) y activando **Editar manual** (`RMVPE` / `Harvest` / `PM`, peso `.index` y dicción).
+> **Cómo funciona la clonación de voz con Qwen3-TTS:**  
+> Coloca cualquier clip limpio de **3–15 s** (`.wav` o `.mp3`) dentro de `voces/`. Opcionalmente, pulsa **Agregar texto del clip** en la pestaña **Qwen3** para guardar su transcripción exacta (`.txt`) y mejorar mucho el acento en frases largas (en palabras sueltas usa automáticamente modo solo audio para evitar alucinaciones).
 
 ---
 
 ## Requisitos y espacio en disco
 
-VozChat separa la aplicación base de las voces personalizadas (RVC) para que siga siendo liviano si solo necesitas TTS estándar:
+VozChat separa la aplicación base de la clonación en GPU (**Qwen3-TTS**) para que siga siendo liviano si solo necesitas TTS estándar + mezclador de micrófono:
 
-### Para usar `VozChat.exe` (usuario final — no requiere instalar Python)
+### Aplicación base (`VozChat-Setup.exe` / `VozChat.exe` — sin Python)
 | Componente | Requisito | Espacio en disco |
 |---|---|---|
 | **Sistema operativo** | Windows 10 / 11 (64 bits) | — |
-| **VozChat base (`VozChat.exe`)** | Portable (Edge TTS + Piper + WebView) | **~46 MB** |
+| **VozChat base (`VozChat.exe`)** | Edge TTS + Piper + Mezclador + WebView | **~48 MB** |
 | **Audio virtual ([VB-Cable](https://vb-audio.com/Cable/))** | Requiere administrador y reinicio al instalar | **~10 MB** |
 | **Caché de audio local (`cache/`)** | Opcional, reutiliza frases repetidas | **~50–100 MB** |
-| **Total mínimo (sin RVC)** | — | **~150 MB libres** |
+| **Total mínimo (sin Qwen3)** | — | **~150 MB libres** |
 
-### Opcional: voces personalizadas con RVC
+### Opcional: clonación de voz con Qwen3-TTS 0.6B
 | Componente | Requisito | Espacio en disco |
 |---|---|---|
-| **Entorno RVC (`.venv-rvc`)** | GPU NVIDIA (CUDA) recomendada + `instalar_rvc.bat` | **~5.85 GB** |
-| **Modelos en `voces/`** | Tus archivos `.pth` + `.index` | **~60–500 MB c/u** |
-| **Total recomendado (con RVC)** | — | **~6.5–7 GB libres** |
+| **Entorno Qwen3 (`.venv-qwen`)** | GPU NVIDIA (4+ GB VRAM Estándar, 6+ GB Rápido CUDA Graphs), instalable desde el Setup o **Estado** | **~4–5 GB** |
+| **Modelo Qwen3-TTS-12Hz-0.6B-Base** | Se descarga una sola vez en caché de Hugging Face | **~2.5 GB** |
+| **Clips en `voces/`** | Audios cortos `.wav` / `.mp3` (3–15 s) + `.txt` opcional | **< 5 MB c/u** |
+| **Total recomendado (con Qwen3)** | — | **~7.5–8 GB libres** |
 
 ### Para ejecutar desde código fuente (desarrolladores)
-- **Python:** 3.11+ y Git
+- **Python:** 3.11 y Git
 - **Dependencias:** `pip install -r requirements.txt` (~150 MB adicionales en `.venv`)
 
 ---
 
 ## Funciones principales y atajos
 
-- **Hablar al instante:** `Enter` envía el texto; `Shift+Enter` inserta un salto de línea.
-- **Atajo global:** `Ctrl+Shift+Espacio` enfoca la ventana de VozChat desde cualquier juego/app, y **Fijar** la mantiene siempre visible.
+- **Hablar al instante y barra de progreso:** `Enter` habla; `Shift+Enter` inserta salto de línea; `Esc` detiene reproducción o síntesis al instante. La barra muestra `%` y segundos transcurridos y vuelve a `0%` al terminar.
+- **Atajo global y Configuración (`⚙️`):** `Ctrl+Shift+Espacio` enfoca VozChat desde cualquier juego/app; ventana sin marco (`980×780`) con interruptor **Siempre en primer plano**, limpiar caché y botón **`?`** de Guía rápida.
+- **Volumen en vivo y normalización:** equilibra la sonoridad entre todas las voces y permite subir/bajar el volumen en vivo tanto en **VB-Cable** como en **Escucharme (audífonos)**.
 - **Corrector ortográfico nativo:** barra de sugerencias en español sin conexión (`ISpellChecker` de Windows) con clic por palabra o **Corregir todo**.
-- **Frases rápidas e historial:** botones editables para frases frecuentes e historial clicable que repite la frase y la recarga en la caja para editarla.
-- **Accesibilidad y comunicación diaria:** usa la versión base (~46 MB, sin GPU ni RVC) como apoyo gratuito para personas mudas, con afonía o dificultades del habla, tanto en llamadas (`VB-Cable`) como en persona por los altavoces (**Escucharme**).
+- **Frases rápidas e historial:** fila con desplazamiento (`Clic` habla al instante, `Shift+Clic` carga en la caja), editor/restablecer, e historial clicable para recargar y editar antes de hablar.
+- **Accesibilidad y comunicación diaria:** usa la versión base (~48 MB, sin GPU) como apoyo gratuito para personas mudas, con afonía o dificultades del habla, tanto en llamadas (`VB-Cable`) como en persona por los altavoces (**Escucharme**).
+- **Mezclador de micrófono + TTS:** habla por tu micro real y escribe por el mismo canal (`CABLE Input`), con botón **Silenciar micro** y altímetro en vivo (se deshabilita automáticamente si falta VB-Cable).
 
 ---
 
 ## Hoja de ruta
 
-- **Iteración 0 (Cimientos):** Repo, licencia MIT, seguridad (`gitleaks`, `pip-audit`, Dependabot), CI y skills. ✅
-- **v0.1 — Prueba de concepto:** Texto → Edge TTS → `CABLE Input`. ✅
-- **v0.2 — MVP + Panel de estado:** Ventana propia (`pywebview`), selector de voz, velocidad, volumen, historial, "escucharme" y diagnóstico de VB-Cable. ✅
-- **v0.3 — Comodidad:** Frases rápidas, cola FIFO, caché, atajo global, siempre visible, Piper offline y tema oscuro. ✅
-- **v0.4 — Voces personalizadas:** Integración opcional de RVC local (`voces/`). ✅
-- **v0.5 — Instalación fácil (`v0.5.0`):** Ejecutable portable `VozChat.exe`, instalador opcional RVC, corrector ortográfico nativo y guía en [`docs/INSTALACION.md`](docs/INSTALACION.md). ✅
-- **v1.x — Mejoras futuras:** Mezclar micrófono real + texto a la vez, motor Zero-Shot TTS local (`Fish Speech` / `XTTS-v2`), bot de Discord, más idiomas y modo celular en red local.
+- **v0.1 – v0.5:** Texto → Edge TTS → VB-Cable, ventana `pywebview`, frases rápidas, Piper offline, `VozChat.exe` portable, corrector nativo. ✅
+- **v1.0 — Mezclador en vivo + Qwen3-TTS:** Mezcla micrófono + TTS, silenciar micro, altímetro en vivo, interfaz de 3 pestañas y clonación Qwen3-TTS 0.6B. ✅
+- **v1.1 — Qwen3 acelerado + Selector VRAM:** `faster-qwen3-tts` (CUDA Graphs), barra VRAM `0–12 GB` y tarjetas por motor, cancelación real de síntesis. ✅
+- **v1.2 – v1.2.1 — Rediseño UI y Accesibilidad (`37/40`):** Icono/logo oficial, fuentes locales, ventana `980×780` sin marco, menú Configuración, volumen perceptual en vivo y normalización, guía `?`, voces por país. ✅
+- **v1.3 — Instalador Windows y Actualizaciones (`v1.3.0`):** `VozChat-Setup.exe` (actualización en 2 clics, desinstalador, instalación Qwen3 sin Python previo) + aviso gratuito vía GitHub Releases. ✅
+- **Próximas fases:** Diccionario de pronunciación personal, selector de idioma + filtro multiidioma de voces, Panel de sonidos (Soundboard) con hotkeys/perfiles, modo compacto y web en GitHub Pages.
 
 ---
 

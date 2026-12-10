@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import webbrowser
 from collections import deque
 from collections.abc import Callable
@@ -24,6 +25,13 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from vozchat import __version__
+from vozchat.actualizaciones import (
+    GITHUB_RELEASES_WEB,
+    consultar_actualizacion_github,
+    es_url_release_valida,
+    estado_version_qwen,
+)
 from vozchat.audio.dispositivos import (
     buscar_vb_cable,
     listar_dispositivos_entrada,
@@ -34,12 +42,13 @@ from vozchat.audio.mezclador import MezcladorMicrofono
 from vozchat.audio.reproductor import (
     ErrorReproduccion,
     calcular_nivel_audio,
+    normalizar_audio,
 )
 from vozchat.cache import CacheAudio
 from vozchat.cola import ColaMensajes, ElementoCola
 from vozchat.config import Configuracion, LimitadorTasa, validar_texto
 from vozchat.diagnostico import URL_DESCARGA_VBCABLE, ejecutar_diagnostico
-from vozchat.frases import cargar_frases_rapidas, guardar_frases_rapidas
+from vozchat.frases import FRASES_POR_DEFECTO, cargar_frases_rapidas, guardar_frases_rapidas
 from vozchat.ortografia import sugerir_correcciones
 from vozchat.rutas import (
     carpeta_cache,
@@ -60,11 +69,14 @@ from vozchat.tts.edge import (
 from vozchat.tts.piper import piper_disponible, sintetizar_piper_pcm
 from vozchat.tts.qwen import (
     buscar_voces_qwen,
+    detectar_gpu_vram,
     detener_worker_qwen,
     estado_qwen,
     guardar_texto_referencia_qwen,
     leer_texto_referencia_qwen,
+    precalentar_worker_qwen,
     sintetizar_qwen,
+    validar_motor_qwen,
 )
 
 WEB_DIR = carpeta_web()
@@ -94,14 +106,20 @@ class EstadoServidor:
     microfono_id: int | None = None
     microfono_silenciado: bool = False
     modo_motor: str = "tts"
+    qwen_motor: str = "faster"
     voz_qwen: str | None = None
     siempre_visible: bool = False
     atajo_activo: bool = False
+    hablar_epoch: int = 0
+    sintesis_en_curso: bool = False
+    sintesis_motor_activo: str = "tts"
     cache_dir: Path | None = field(default_factory=carpeta_cache)
     frases_path: Path = field(default_factory=lambda: carpeta_cache() / "frases_rapidas.json")
     voces_dir: Path = field(default_factory=carpeta_voces)
     qwen_dir: Path = field(default_factory=carpeta_qwen)
     on_top_callback: Callable[[bool], None] | None = None
+    minimizar_callback: Callable[[], None] | None = None
+    salir_callback: Callable[[], None] | None = None
     elegir_ruta_qwen_callback: Callable[[], str | None] | None = None
     elegir_carpeta_voz_callback: Callable[[], str | None] | None = None
     elegir_archivos_voz_callback: Callable[[], list[str]] | None = None
@@ -113,8 +131,11 @@ class EstadoServidor:
             "error": None,
         }
     )
+    qwen_install_proc: subprocess.Popen[bytes] | None = field(default=None, repr=False)
+    qwen_install_cancelada: threading.Event = field(default_factory=threading.Event, repr=False)
     historial: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=30))
     voces_cache: list[dict[str, str]] | None = None
+    actualizacion_cache: dict[str, object] | None = None
     frases_rapidas: list[str] = field(init=False)
     limitador: LimitadorTasa = field(init=False)
     cache: CacheAudio = field(init=False)
@@ -134,6 +155,7 @@ class EstadoServidor:
         self.cola = ColaMensajes(
             al_error=lambda exc: print(f"[VozChat audio] {exc}", flush=True),
             mezclador=self.mezclador,
+            obtener_volumen=lambda: self.volumen,
         )
         if self.salida_id is None:
             try:
@@ -165,6 +187,7 @@ class SolicitudConfig(BaseModel):
     siempre_visible: bool | None = None
     voz_qwen: str | None = None
     desactivar_qwen: bool = False
+    qwen_motor: Literal["faster", "standard"] | None = None
 
 
 class SolicitudFrases(BaseModel):
@@ -211,7 +234,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             return HTMLResponse("<h1>VozChat</h1><p>Interfaz web no encontrada.</p>")
         html = index_path.read_text(encoding="utf-8")
         html = html.replace("__VOZCHAT_TOKEN__", estado_actual.token)
-        return HTMLResponse(html)
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/estado", dependencies=[Depends(verificar_token)])
     async def obtener_estado(revisar_tts: bool = False) -> dict[str, object]:
@@ -272,6 +295,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         )
 
         return {
+            "version": __version__,
+            "qwen_actualizacion": estado_version_qwen(estado_actual.qwen_dir),
             "config": {
                 "voz": estado_actual.voz,
                 "velocidad": estado_actual.velocidad,
@@ -282,6 +307,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "microfono_silenciado": estado_actual.microfono_silenciado,
                 "mezclador_activo": estado_actual.mezclador.esta_activo(),
                 "modo_motor": estado_actual.modo_motor,
+                "qwen_motor": estado_actual.qwen_motor,
                 "voz_qwen": estado_actual.voz_qwen,
                 "siempre_visible": estado_actual.siempre_visible,
                 "atajo_activo": estado_actual.atajo_activo,
@@ -319,6 +345,14 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             "historial": list(estado_actual.historial),
         }
 
+    @app.get("/api/cola", dependencies=[Depends(verificar_token)])
+    async def obtener_estado_cola() -> dict[str, object]:
+        return {
+            "pendientes": estado_actual.cola.pendientes(),
+            "reproduciendo": estado_actual.cola.esta_reproduciendo(),
+            "sintetizando": estado_actual.sintesis_en_curso,
+        }
+
     @app.get("/api/microfono/nivel", dependencies=[Depends(verificar_token)])
     async def obtener_nivel_microfono() -> dict[str, object]:
         return {
@@ -353,10 +387,13 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             ref_txt = leer_texto_referencia_qwen(voz_item.ruta_audio) if voz_item else ""
             hash_ref = hashlib.sha256(ref_txt.encode("utf-8")).hexdigest()[:8]
             clave_qwen = estado_actual.cache.construir_clave(
-                f"qwen:{voz_qwen}:{hash_ref}", "es", velocidad, texto_limpio
+                f"qwen:{estado_actual.qwen_motor}:{voz_qwen}:{hash_ref}",
+                "es",
+                velocidad,
+                texto_limpio,
             )
             qwen_cache = estado_actual.cache.obtener(clave_qwen)
-            if qwen_cache is not None:
+            if qwen_cache is not None and calcular_nivel_audio(qwen_cache.muestras) >= 0.01:
                 return qwen_cache, "qwen", True
             try:
                 audio_qwen = await to_thread.run_sync(
@@ -365,12 +402,21 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                     voz_qwen,
                     estado_actual.voces_dir,
                     "Spanish",
+                    estado_actual.qwen_motor,
                 )
             except ErrorTTS as exc_qwen:
                 raise HTTPException(
                     status_code=status.HTTP_502_BAD_GATEWAY,
                     detail=str(exc_qwen),
                 ) from exc_qwen
+            if calcular_nivel_audio(audio_qwen.muestras) < 0.01:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=(
+                        "Qwen3 generó silencio para ese texto. "
+                        "Prueba escribirlo tal como suena en español (ej. '¡Dou!' en vez de '¡D'oh!')."
+                    ),
+                )
             estado_actual.cache.guardar(clave_qwen, audio_qwen)
             return audio_qwen, "qwen", False
 
@@ -412,20 +458,40 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         voz: str,
         velocidad: float,
         volumen: float,
-    ) -> tuple[float, int, str, bool]:
-        audio, motor, desde_cache = await _sintetizar_con_respaldo(
-            texto_limpio, voz=voz, velocidad=velocidad
+        epoch: int | None = None,
+    ) -> tuple[float, int, str, bool, float, bool]:
+        inicio = time.perf_counter()
+        estado_actual.sintesis_en_curso = True
+        estado_actual.sintesis_motor_activo = "qwen" if estado_actual.voz_qwen else "tts"
+        try:
+            audio, motor, desde_cache = await _sintetizar_con_respaldo(
+                texto_limpio, voz=voz, velocidad=velocidad
+            )
+        except HTTPException:
+            if epoch is not None and epoch != estado_actual.hablar_epoch:
+                return 0.0, estado_actual.cola.pendientes(), estado_actual.sintesis_motor_activo, False, 0.0, True
+            raise
+        finally:
+            estado_actual.sintesis_en_curso = False
+
+        if epoch is not None and epoch != estado_actual.hablar_epoch:
+            return 0.0, estado_actual.cola.pendientes(), motor, False, 0.0, True
+
+        tiempo_s = round(time.perf_counter() - inicio, 2)
+        audio_eq = AudioGenerado(
+            muestras=normalizar_audio(audio.muestras),
+            frecuencia=audio.frecuencia,
         )
-        nivel = calcular_nivel_audio(audio.muestras)
+        nivel = calcular_nivel_audio(audio_eq.muestras)
         pendientes = estado_actual.cola.encolar(
             ElementoCola(
-                audio=audio,
+                audio=audio_eq,
                 salida_id=estado_actual.salida_id,
                 volumen=volumen,
                 monitor_id=estado_actual.monitor_id,
             )
         )
-        return nivel, pendientes, motor, desde_cache
+        return nivel, pendientes, motor, desde_cache, tiempo_s, False
 
     @app.post("/api/hablar", dependencies=[Depends(verificar_token)])
     async def api_hablar(body: SolicitudHablar) -> dict[str, object]:
@@ -452,9 +518,20 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         velocidad = body.velocidad if body.velocidad is not None else estado_actual.velocidad
         volumen = body.volumen if body.volumen is not None else estado_actual.volumen
 
-        nivel, pendientes, motor, desde_cache = await _sintetizar_y_reproducir(
-            texto_limpio, voz, velocidad, volumen
+        estado_actual.hablar_epoch += 1
+        mi_epoch = estado_actual.hablar_epoch
+
+        nivel, pendientes, motor, desde_cache, tiempo_s, cancelado = await _sintetizar_y_reproducir(
+            texto_limpio, voz, velocidad, volumen, epoch=mi_epoch
         )
+        if cancelado:
+            return {
+                "ok": True,
+                "cancelado": True,
+                "pendientes": pendientes,
+                "motor": motor,
+                "historial": list(estado_actual.historial),
+            }
 
         if motor == "qwen" and estado_actual.voz_qwen:
             etiqueta_voz = f"Qwen3: {estado_actual.voz_qwen}"
@@ -479,17 +556,19 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
         return {
             "ok": True,
+            "cancelado": False,
             "nivel": nivel,
             "pendientes": pendientes,
             "motor": motor,
             "desde_cache": desde_cache,
+            "tiempo_s": tiempo_s,
             "entrada": entrada,
             "historial": list(estado_actual.historial),
         }
 
     @app.post("/api/probar", dependencies=[Depends(verificar_token)])
     async def api_probar() -> dict[str, object]:
-        nivel, pendientes, motor, _ = await _sintetizar_y_reproducir(
+        nivel, pendientes, motor, _, _, _ = await _sintetizar_y_reproducir(
             FRASE_PRUEBA,
             estado_actual.voz,
             estado_actual.velocidad,
@@ -504,9 +583,21 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         }
 
     @app.post("/api/detener", dependencies=[Depends(verificar_token)])
-    async def api_detener() -> dict[str, bool]:
+    async def api_detener() -> dict[str, object]:
+        habia_reproduccion = (
+            estado_actual.cola.esta_reproduciendo() or estado_actual.cola.pendientes() > 0
+        )
+        habia_sintesis = estado_actual.sintesis_en_curso
+        estado_actual.hablar_epoch += 1
+        estado_actual.sintesis_en_curso = False
         estado_actual.cola.limpiar_y_detener()
-        return {"ok": True}
+        if habia_sintesis and estado_actual.sintesis_motor_activo == "qwen":
+            await to_thread.run_sync(detener_worker_qwen)
+        return {
+            "ok": True,
+            "detenido": bool(habia_reproduccion or habia_sintesis),
+            "cancelo_sintesis": habia_sintesis,
+        }
 
     @app.post("/api/config", dependencies=[Depends(verificar_token)])
     async def api_config(body: SolicitudConfig) -> dict[str, object]:
@@ -574,9 +665,20 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 except Exception:  # noqa: BLE001
                     pass
 
+        if body.qwen_motor is not None:
+            permitido, detalle_vram = validar_motor_qwen(body.qwen_motor)
+            if not permitido:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=detalle_vram,
+                )
+            if body.qwen_motor != estado_actual.qwen_motor:
+                estado_actual.qwen_motor = body.qwen_motor
+                await to_thread.run_sync(detener_worker_qwen)
+
         if body.desactivar_qwen:
             estado_actual.voz_qwen = None
-            detener_worker_qwen()
+            await to_thread.run_sync(detener_worker_qwen)
         elif body.voz_qwen is not None:
             estado_actual.voz_qwen = body.voz_qwen.strip() or None
             if estado_actual.voz_qwen:
@@ -594,6 +696,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "microfono_silenciado": estado_actual.microfono_silenciado,
                 "mezclador_activo": estado_actual.mezclador.esta_activo(),
                 "modo_motor": estado_actual.modo_motor,
+                "qwen_motor": estado_actual.qwen_motor,
                 "voz_qwen": estado_actual.voz_qwen,
                 "siempre_visible": estado_actual.siempre_visible,
             },
@@ -601,15 +704,21 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
     @app.post("/api/motor/modo", dependencies=[Depends(verificar_token)])
     async def api_cambiar_modo_motor(body: SolicitudModoMotor) -> dict[str, object]:
-        """Activa una pestaña de motor y libera de memoria los motores inactivos."""
+        """Activa una pestaña de motor y libera o pre-calienta en memoria según corresponda."""
         estado_actual.modo_motor = body.modo
         if body.modo != "qwen":
             estado_actual.voz_qwen = None
-            detener_worker_qwen()
+            await to_thread.run_sync(detener_worker_qwen)
+        else:
+            precalentar_worker_qwen(
+                estado_actual.voces_dir,
+                motor=estado_actual.qwen_motor,
+            )
 
         return {
             "ok": True,
             "modo": body.modo,
+            "qwen_motor": estado_actual.qwen_motor,
             "voz_qwen": estado_actual.voz_qwen,
         }
 
@@ -641,6 +750,13 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         )
         return {"ok": True, "frases": list(estado_actual.frases_rapidas)}
 
+    @app.post("/api/frases/restablecer", dependencies=[Depends(verificar_token)])
+    async def api_restablecer_frases() -> dict[str, object]:
+        estado_actual.frases_rapidas = guardar_frases_rapidas(
+            estado_actual.frases_path, list(FRASES_POR_DEFECTO)
+        )
+        return {"ok": True, "frases": list(estado_actual.frases_rapidas)}
+
     @app.post("/api/ortografia", dependencies=[Depends(verificar_token)])
     async def api_ortografia(body: SolicitudOrtografia) -> dict[str, object]:
         recortado = body.texto[: estado_actual.config.max_text_length]
@@ -649,6 +765,29 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     @app.delete("/api/historial", dependencies=[Depends(verificar_token)])
     async def api_limpiar_historial() -> dict[str, bool]:
         estado_actual.historial.clear()
+        return {"ok": True}
+
+    @app.post("/api/cache/limpiar", dependencies=[Depends(verificar_token)])
+    async def api_limpiar_cache() -> dict[str, object]:
+        eliminados = estado_actual.cache.limpiar_todo()
+        return {"ok": True, "eliminados": eliminados}
+
+    @app.post("/api/sistema/minimizar", dependencies=[Depends(verificar_token)])
+    async def api_minimizar_ventana() -> dict[str, bool]:
+        if estado_actual.minimizar_callback is not None:
+            try:
+                estado_actual.minimizar_callback()
+            except Exception:  # noqa: BLE001
+                pass
+        return {"ok": True}
+
+    @app.post("/api/sistema/salir", dependencies=[Depends(verificar_token)])
+    async def api_salir_app() -> dict[str, bool]:
+        estado_actual.cola.limpiar_y_detener()
+        estado_actual.mezclador.detener()
+        await to_thread.run_sync(detener_worker_qwen)
+        if estado_actual.salir_callback is not None:
+            threading.Timer(0.12, estado_actual.salir_callback).start()
         return {"ok": True}
 
     @app.post("/api/voces/importar", dependencies=[Depends(verificar_token)])
@@ -868,6 +1007,70 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         }
         return {"ok": True}
 
+    def _ejecutar_paso_qwen(
+        cmd: list[str],
+        pct_inicio: int,
+        pct_fin: int,
+        msg: str,
+        duracion_est_s: float = 15.0,
+    ) -> None:
+        if estado_actual.qwen_install_cancelada.is_set():
+            raise InterruptedError("Instalación cancelada por el usuario.")
+        estado_actual.qwen_progreso = {
+            "activo": True,
+            "porcentaje": pct_inicio,
+            "mensaje": msg,
+            "error": None,
+        }
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=_SUBPROCESS_FLAGS,
+        )
+        estado_actual.qwen_install_proc = proc
+        t0 = time.monotonic()
+        try:
+            while proc.poll() is None:
+                if estado_actual.qwen_install_cancelada.is_set():
+                    _matar_arbol_proceso(proc)
+                    raise InterruptedError("Instalación cancelada por el usuario.")
+                transcurrido = time.monotonic() - t0
+                avance = 1.0 - (2.718281828 ** (-transcurrido / max(2.0, duracion_est_s)))
+                pct = min(pct_fin - 1, pct_inicio + int((pct_fin - pct_inicio) * avance))
+                estado_actual.qwen_progreso = {
+                    "activo": True,
+                    "porcentaje": pct,
+                    "mensaje": msg,
+                    "error": None,
+                }
+                time.sleep(0.35)
+            if estado_actual.qwen_install_cancelada.is_set():
+                raise InterruptedError("Instalación cancelada por el usuario.")
+            if proc.returncode != 0:
+                raise subprocess.CalledProcessError(proc.returncode, cmd)
+        finally:
+            if estado_actual.qwen_install_proc is proc:
+                estado_actual.qwen_install_proc = None
+
+    def _matar_arbol_proceso(proc: subprocess.Popen[bytes] | None) -> None:
+        if proc is None:
+            return
+        try:
+            if sys.platform == "win32":
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                    creationflags=_SUBPROCESS_FLAGS,
+                )
+            else:
+                proc.kill()
+            proc.wait(timeout=3)
+        except Exception:  # noqa: BLE001
+            pass
+
     def _instalar_qwen_worker() -> None:
         qwen_dir = estado_actual.qwen_dir
         python_sys = sys.executable if not getattr(sys, "frozen", False) else shutil.which("python")
@@ -880,33 +1083,30 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             }
             return
 
-        def _set(pct: int, msg: str) -> None:
-            estado_actual.qwen_progreso = {
-                "activo": True,
-                "porcentaje": pct,
-                "mensaje": msg,
-                "error": None,
-            }
-
+        marcador = qwen_dir / ".instalando"
         try:
-            _set(10, "Creando entorno aislado .venv-qwen...")
-            subprocess.run(
+            qwen_dir.mkdir(parents=True, exist_ok=True)
+            marcador.write_text("1", encoding="utf-8")
+
+            _ejecutar_paso_qwen(
                 [python_sys, "-m", "venv", str(qwen_dir)],
-                check=True,
-                creationflags=_SUBPROCESS_FLAGS,
+                5,
+                20,
+                "Creando entorno aislado .venv-qwen...",
+                duracion_est_s=6.0,
             )
             py_qwen = str(qwen_dir / "Scripts" / "python.exe")
             pip_qwen = str(qwen_dir / "Scripts" / "pip.exe")
 
-            _set(20, "Actualizando pip en .venv-qwen...")
-            subprocess.run(
+            _ejecutar_paso_qwen(
                 [py_qwen, "-m", "pip", "install", "--upgrade", "pip", "-q"],
-                check=True,
-                creationflags=_SUBPROCESS_FLAGS,
+                20,
+                32,
+                "Actualizando pip en .venv-qwen...",
+                duracion_est_s=8.0,
             )
 
-            _set(35, "Descargando PyTorch CUDA 12.4 (~2.5 GB)...")
-            subprocess.run(
+            _ejecutar_paso_qwen(
                 [
                     pip_qwen,
                     "install",
@@ -915,63 +1115,66 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                     "--extra-index-url",
                     "https://download.pytorch.org/whl/cu124",
                 ],
-                check=True,
-                creationflags=_SUBPROCESS_FLAGS,
+                32,
+                75,
+                "Descargando PyTorch CUDA 12.4 (~2.5 GB)...",
+                duracion_est_s=75.0,
             )
 
-            _set(70, "Instalando qwen-tts y soundfile...")
-            subprocess.run(
-                [pip_qwen, "install", "-U", "qwen-tts", "soundfile"],
-                check=True,
-                creationflags=_SUBPROCESS_FLAGS,
-            )
-
-            _set(88, "Intentando instalar FlashAttention 2 (opcional)...")
-            try:
-                res_whl = subprocess.run(
-                    [
-                        py_qwen,
-                        "-c",
-                        (
-                            "from huggingface_hub import hf_hub_download; "
-                            "print(hf_hub_download('lldacing/flash-attention-windows-wheel', "
-                            "'flash_attn-2.7.4+cu124torch2.6.0cxx11abiFALSE-cp311-cp311-win_amd64.whl'))"
-                        ),
-                    ],
-                    capture_output=True,
-                    text=True,
-                    timeout=180,
-                    check=True,
-                    creationflags=_SUBPROCESS_FLAGS,
+            gpu_info = detectar_gpu_vram()
+            if gpu_info.get("recomendacion") == "faster":
+                _ejecutar_paso_qwen(
+                    [pip_qwen, "install", "faster-qwen3-tts", "transformers==5.15.1", "soundfile"],
+                    75,
+                    99,
+                    "Instalando faster-qwen3-tts (CUDA Graphs)...",
+                    duracion_est_s=25.0,
                 )
-                whl_path = res_whl.stdout.strip().splitlines()[-1]
-                if whl_path:
-                    subprocess.run(
-                        [pip_qwen, "install", whl_path],
-                        check=True,
-                        creationflags=_SUBPROCESS_FLAGS,
-                    )
-            except Exception:  # noqa: BLE001
-                pass
+            else:
+                _ejecutar_paso_qwen(
+                    [pip_qwen, "install", "-U", "qwen-tts", "soundfile"],
+                    75,
+                    99,
+                    "Instalando qwen-tts estándar y soundfile...",
+                    duracion_est_s=25.0,
+                )
 
+            if marcador.exists():
+                marcador.unlink()
             estado_actual.qwen_progreso = {
                 "activo": False,
                 "porcentaje": 100,
                 "mensaje": "Qwen3-TTS instalado correctamente.",
                 "error": None,
             }
+        except InterruptedError:
+            shutil.rmtree(qwen_dir, ignore_errors=True)
+            estado_actual.qwen_progreso = {
+                "activo": False,
+                "porcentaje": 0,
+                "mensaje": "Instalación cancelada y archivos eliminados.",
+                "error": None,
+            }
         except Exception as exc:  # noqa: BLE001
+            shutil.rmtree(qwen_dir, ignore_errors=True)
             estado_actual.qwen_progreso = {
                 "activo": False,
                 "porcentaje": 0,
                 "mensaje": "",
                 "error": f"Error al instalar Qwen3-TTS: {exc}",
             }
+        finally:
+            if marcador.exists():
+                try:
+                    marcador.unlink()
+                except OSError:
+                    pass
 
     @app.post("/api/qwen/instalar", dependencies=[Depends(verificar_token)])
     async def api_instalar_qwen() -> dict[str, object]:
         if estado_actual.qwen_progreso.get("activo"):
             return {"ok": True, "progreso": estado_actual.qwen_progreso}
+        estado_actual.qwen_install_cancelada.clear()
         estado_actual.qwen_progreso = {
             "activo": True,
             "porcentaje": 5,
@@ -981,9 +1184,118 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         threading.Thread(target=_instalar_qwen_worker, daemon=True).start()
         return {"ok": True, "progreso": estado_actual.qwen_progreso}
 
+    @app.post("/api/qwen/cancelar-instalacion", dependencies=[Depends(verificar_token)])
+    async def api_cancelar_instalacion_qwen() -> dict[str, object]:
+        estado_actual.qwen_install_cancelada.set()
+        _matar_arbol_proceso(estado_actual.qwen_install_proc)
+        estado_actual.qwen_install_proc = None
+        if estado_actual.qwen_dir.exists():
+            shutil.rmtree(estado_actual.qwen_dir, ignore_errors=True)
+        estado_actual.qwen_progreso = {
+            "activo": False,
+            "porcentaje": 0,
+            "mensaje": "Instalación cancelada y archivos eliminados.",
+            "error": None,
+        }
+        return {"ok": True, "progreso": estado_actual.qwen_progreso}
+
     @app.get("/api/qwen/progreso", dependencies=[Depends(verificar_token)])
     async def api_progreso_qwen() -> dict[str, object]:
         return dict(estado_actual.qwen_progreso)
+
+    def _actualizar_qwen_worker() -> None:
+        qwen_dir = estado_actual.qwen_dir
+        pip_qwen = qwen_dir / "Scripts" / "pip.exe"
+        if not pip_qwen.exists():
+            estado_actual.qwen_progreso = {
+                "activo": False,
+                "porcentaje": 0,
+                "mensaje": "",
+                "error": "No existe .venv-qwen instalado para actualizar.",
+            }
+            return
+
+        def _set(pct: int, msg: str) -> None:
+            estado_actual.qwen_progreso = {
+                "activo": True,
+                "porcentaje": pct,
+                "mensaje": msg,
+                "error": None,
+            }
+
+        try:
+            detener_worker_qwen()
+            gpu_info = detectar_gpu_vram()
+            if gpu_info.get("recomendacion") == "faster":
+                _set(40, "Actualizando faster-qwen3-tts en .venv-qwen...")
+                subprocess.run(
+                    [
+                        str(pip_qwen),
+                        "install",
+                        "-U",
+                        "faster-qwen3-tts",
+                        "transformers==5.15.1",
+                        "soundfile",
+                    ],
+                    check=True,
+                    creationflags=_SUBPROCESS_FLAGS,
+                )
+            else:
+                _set(40, "Actualizando qwen-tts en .venv-qwen...")
+                subprocess.run(
+                    [str(pip_qwen), "install", "-U", "qwen-tts", "soundfile"],
+                    check=True,
+                    creationflags=_SUBPROCESS_FLAGS,
+                )
+            estado_actual.qwen_progreso = {
+                "activo": False,
+                "porcentaje": 100,
+                "mensaje": "Qwen3-TTS actualizado correctamente.",
+                "error": None,
+            }
+        except Exception as exc:  # noqa: BLE001
+            estado_actual.qwen_progreso = {
+                "activo": False,
+                "porcentaje": 0,
+                "mensaje": "",
+                "error": f"Error al actualizar Qwen3-TTS: {exc}",
+            }
+
+    @app.post("/api/qwen/actualizar", dependencies=[Depends(verificar_token)])
+    async def api_actualizar_qwen() -> dict[str, object]:
+        if estado_actual.qwen_progreso.get("activo"):
+            return {"ok": True, "progreso": estado_actual.qwen_progreso}
+        estado_actual.qwen_progreso = {
+            "activo": True,
+            "porcentaje": 10,
+            "mensaje": "Iniciando actualización de Qwen3-TTS...",
+            "error": None,
+        }
+        threading.Thread(target=_actualizar_qwen_worker, daemon=True).start()
+        return {"ok": True, "progreso": estado_actual.qwen_progreso}
+
+    @app.get("/api/sistema/actualizacion", dependencies=[Depends(verificar_token)])
+    async def api_sistema_actualizacion(forzar: bool = False) -> dict[str, object]:
+        if estado_actual.actualizacion_cache is None or forzar:
+            estado_actual.actualizacion_cache = await to_thread.run_sync(
+                consultar_actualizacion_github, __version__
+            )
+        return {
+            **estado_actual.actualizacion_cache,
+            "qwen_actualizacion": estado_version_qwen(estado_actual.qwen_dir),
+        }
+
+    @app.post("/api/sistema/abrir-descarga", dependencies=[Depends(verificar_token)])
+    async def api_abrir_descarga(body: dict[str, str] | None = None) -> dict[str, object]:
+        url = (body or {}).get("url") or (
+            str(estado_actual.actualizacion_cache.get("url") or "")
+            if estado_actual.actualizacion_cache
+            else ""
+        )
+        if not es_url_release_valida(url):
+            url = GITHUB_RELEASES_WEB
+        webbrowser.open(url)
+        return {"ok": True, "url": url}
 
     @app.post("/api/sistema/abrir-vbcable", dependencies=[Depends(verificar_token)])
     async def api_abrir_vbcable() -> dict[str, object]:

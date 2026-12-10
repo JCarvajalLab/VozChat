@@ -4,21 +4,25 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/JCarvajalLab/VozChat/actions/workflows/ci.yml/badge.svg)](https://github.com/JCarvajalLab/VozChat/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/Release-v0.5.0-6366f1.svg)](https://github.com/JCarvajalLab/VozChat/releases)
+[![Release](https://img.shields.io/badge/Release-v1.3.0-6366f1.svg)](https://github.com/JCarvajalLab/VozChat/releases)
 
-**Type text in a lightweight local window and speak through the VB-Cable virtual microphone or your PC speakers.**  
+**Type text in a modern local desktop window — or mix your real microphone live — and speak through the VB-Cable virtual microphone or your PC speakers.**  
 Built for Discord, games, voice calls, and **everyday accessibility** — helping people who are mute, have speech difficulties, or are temporarily unable to speak communicate naturally. 100% free, local, and open source.
 
-> **Current release:** [`v0.5.0`](https://github.com/JCarvajalLab/VozChat/releases/tag/v0.5.0) — See [`docs/INSTALACION.md`](docs/INSTALACION.md) for the step-by-step setup guide, or check [`docs/HISTORIAL.md`](docs/HISTORIAL.md), [`CHANGELOG.md`](CHANGELOG.md), and [`docs/PLAN.md`](docs/PLAN.md).
+![VozChat Interface Preview](docs/img/vozchat-preview.png)
+
+> **Current version:** [`v1.3.0`](https://github.com/JCarvajalLab/VozChat/releases) — See [`docs/INSTALACION.md`](docs/INSTALACION.md) for the step-by-step setup guide, or check [`docs/HISTORIAL.md`](docs/HISTORIAL.md), [`CHANGELOG.md`](CHANGELOG.md), and [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Download
 
-- **Direct download (Windows 64-bit):** [`VozChat.exe` (`v0.5.0`, ~46 MB)](https://github.com/JCarvajalLab/VozChat/releases/download/v0.5.0/VozChat.exe)
-- **Release notes & all assets:** [GitHub Releases — `v0.5.0`](https://github.com/JCarvajalLab/VozChat/releases/tag/v0.5.0)
+- **Windows Installer (Recommended — 64-bit):** [`VozChat-Setup.exe` (`v1.3.0`, ~48 MB)](https://github.com/JCarvajalLab/VozChat/releases/latest)
+  - Installs to `C:\VozChat\`, creates Desktop & Start Menu shortcuts, includes a full uninstaller (asking whether to keep your `voces/`), offers optional **Qwen3-TTS** setup (even without Python preinstalled), and supports **2-click updates**.
+- **Portable Executable (No install):** [`VozChat.exe` (`v1.3.0`, ~46.5 MB)](https://github.com/JCarvajalLab/VozChat/releases/latest)
+- **Release notes & all assets:** [GitHub Releases](https://github.com/JCarvajalLab/VozChat/releases)
 
-1. Place `VozChat.exe` in its own folder (e.g. `C:\VozChat\`).
+1. Run **`VozChat-Setup.exe`** (or place `VozChat.exe` in its own folder like `C:\VozChat\`).
 2. Install **[VB-Cable](https://vb-audio.com/Cable/)** (requires administrator & reboot).
-3. Run `VozChat.exe` and select **`CABLE Output`** as your microphone in Discord or your game.
+3. Open **VozChat** and select **`CABLE Output`** as your microphone in Discord or your game (press **`?`** in the top bar anytime for the 3-step quick guide).
 
 ---
 
@@ -31,62 +35,65 @@ Built for Discord, games, voice calls, and **everyday accessibility** — helpin
 
 *Diagram built with [stack-diagram](https://github.com/caru-ini/stack-diagram) (icons: svgl / devicon / Lucide).*
 
-1. Type a message in **VozChat** and press **Enter** (or use `Ctrl+Shift+Space` to bring the window to the front).
-2. The local server (`127.0.0.1`) synthesizes base speech using **Edge TTS** (online) or **Piper** (offline fallback).
-3. *(Optional)* If you select a voice model in `voces/`, the **RVC Worker** (`.venv-rvc`) converts the vocal timbre on GPU.
-4. Audio is routed to **CABLE Input** (VB-Cable) and comes out through **CABLE Output**, which you select as your mic in Discord or games.
+1. Type a message in **VozChat** (or enable **My microphone** to mix your real mic live) and press **Enter** (or use `Ctrl+Shift+Space` to bring the window to the front, `Esc` to stop playback).
+2. In the **TTS** tab, the local server (`127.0.0.1`) normalizes audio loudness across voices and synthesizes speech using **Edge TTS** (online, grouped by country) or **Piper** (offline fallback).
+3. *(Optional)* In the **Qwen3** tab, select any short clip in `voces/` and **Qwen3-TTS 0.6B** (`.venv-qwen`) clones that voice locally on NVIDIA GPU (`faster-qwen3-tts` with CUDA Graphs or Standard mode based on your detected VRAM `0–12 GB`). Switching back to **TTS** frees GPU VRAM automatically.
+4. The mixer routes both TTS and your physical mic (with an independent **Mute mic** button, live VU meter, and real-time perceptual volume) to **CABLE Input** (VB-Cable) and out through **CABLE Output** for Discord or games.
+5. **Free Update Check:** On startup, VozChat checks GitHub Releases API non-blockingly and notifies you in-app (and in **Status**) when a newer version is available.
 
 > [!NOTE]
-> **How custom voices work (Edge TTS + RVC):**  
-> RVC does not read text by itself; it converts the **vocal timbre** on top of the base voice generated by `edge-tts` (`es-MX-JorgeNeural` by default) or `Piper`. Because of this, **pauses, speaking speed, and intonation come from that base voice** and may differ from the original character. You can fine-tune the output with **RVC Pitch** (semitones) and **Manual edit** (`RMVPE` / `Harvest` / `PM`, `.index` weight, and diction protection).
+> **How Qwen3-TTS voice cloning works:**  
+> Drop any clean **3–15 s** `.wav` or `.mp3` clip into `voces/`. Optionally, click **Add clip text** in the **Qwen3** tab to save the exact transcript (`.txt`), improving accent and intonation on longer sentences (ultra-short phrases stay on audio-only mode to prevent hallucinations).
 
 ---
 
 ## Requirements & Disk Space
 
-VozChat separates the base app from custom voice conversion (RVC) so it stays lightweight if you only need standard TTS:
+VozChat separates the base app from optional GPU voice cloning (**Qwen3-TTS**) so it stays lightweight if you only need standard TTS + mic mixing:
 
-### Using `VozChat.exe` (End Users — no Python installation required)
+### Base App (`VozChat-Setup.exe` / `VozChat.exe` — no Python required)
 | Component | Requirement | Disk Space |
 |---|---|---|
 | **Operating System** | Windows 10 / 11 (64-bit) | — |
-| **VozChat base (`VozChat.exe`)** | Portable (Edge TTS + Piper + WebView) | **~46 MB** |
+| **VozChat base (`VozChat.exe`)** | Edge TTS + Piper + Mixer + WebView | **~48 MB** |
 | **Virtual Audio ([VB-Cable](https://vb-audio.com/Cable/))** | Requires administrator & reboot on install | **~10 MB** |
 | **Local audio cache (`cache/`)** | Optional, speeds up repeated phrases | **~50–100 MB** |
-| **Minimum total (without RVC)** | — | **~150 MB free** |
+| **Minimum total (without Qwen3)** | — | **~150 MB free** |
 
-### Optional: Custom Voices with RVC
+### Optional: Zero-Shot Voice Cloning with Qwen3-TTS 0.6B
 | Component | Requirement | Disk Space |
 |---|---|---|
-| **RVC environment (`.venv-rvc`)** | NVIDIA GPU (CUDA) recommended + `instalar_rvc.bat` | **~5.85 GB** |
-| **Voice models in `voces/`** | Your `.pth` + `.index` files | **~60–500 MB each** |
-| **Recommended total (with RVC)** | — | **~6.5–7 GB free** |
+| **Qwen3 environment (`.venv-qwen`)** | NVIDIA GPU (4+ GB VRAM Standard, 6+ GB Fast CUDA Graphs), installed from **Setup** or **Status** tab | **~4–5 GB** |
+| **Qwen3-TTS-12Hz-0.6B-Base weights** | Downloaded once automatically into Hugging Face cache | **~2.5 GB** |
+| **Reference clips in `voces/`** | Short `.wav` / `.mp3` clips (3–15 s) + optional `.txt` | **< 5 MB each** |
+| **Recommended total (with Qwen3)** | — | **~7.5–8 GB free** |
 
 ### Running from Source (Developers)
-- **Python:** 3.11+ and Git
+- **Python:** 3.11 and Git
 - **Dependencies:** `pip install -r requirements.txt` (~150 MB extra in `.venv`)
 
 ---
 
 ## Key Features & Shortcuts
 
-- **Instant speech:** `Enter` speaks the message; `Shift+Enter` inserts a new line.
-- **Global hotkey:** `Ctrl+Shift+Space` focuses VozChat from any game/app, and **Pin (Fijar)** keeps it always on top.
+- **Instant speech & progress bar:** `Enter` speaks; `Shift+Enter` inserts a new line; `Esc` stops playback/synthesis immediately. Live progress bar shows `%` and elapsed seconds and resets cleanly when done.
+- **Global hotkey & Settings (`⚙️`):** `Ctrl+Shift+Space` focuses VozChat from any game/app; frameless `980×780` window with Always-on-Top toggle, cache cleanup, and `?` 3-step Quick Guide.
+- **Live perceptual volume & normalization:** Balances loudness across all voices and adjusts volume in real time on both **VB-Cable** and **Monitor (Headphones)**.
 - **Native spellchecker:** offline Spanish suggestion bar (`Windows ISpellChecker`) with one-click fixes or **Fix all**.
-- **Quick phrases & history:** editable quick-phrase chips and clickable history that replays the phrase and loads it back into the input box for editing.
-- **Everyday accessibility & AAC:** Use the lightweight base app (~46 MB, no GPU or RVC required) as a free speech aid for mute users, aphonia, or speech difficulties — both in calls (`VB-Cable`) and in person through your PC speakers (**Monitor**).
+- **Quick phrases & history:** horizontal quick-phrase chips (`Click` speaks immediately, `Shift+Click` loads into input) with edit/reset controls, plus clickable history that loads back into the input box.
+- **Everyday accessibility & AAC:** Use the lightweight base app (~48 MB, no GPU required) as a free speech aid for mute users, aphonia, or speech difficulties — both in calls (`VB-Cable`) and in person through your PC speakers (**Monitor**).
+- **Live Mic + TTS Mixer:** Speak on your real mic and type in the same channel (`CABLE Input`), with an independent **Mute mic** toggle and live VU meter (automatically guarded if VB-Cable is missing).
 
 ---
 
 ## Roadmap
 
-- **Iteration 0 (Foundation):** Repo setup, MIT license, security (`gitleaks`, `pip-audit`, Dependabot), CI, and agent skills. ✅
-- **v0.1 — Proof of Concept:** Text → Edge TTS → `CABLE Input`. ✅
-- **v0.2 — MVP + Status Panel:** Desktop window (`pywebview`), voice/speed/volume controls, history, local monitor, and VB-Cable diagnostics. ✅
-- **v0.3 — Comfort:** Quick phrases, FIFO queue, audio cache, global hotkey, always-on-top, Piper offline fallback, and dark UI. ✅
-- **v0.4 — Custom Voices:** Optional local RVC integration (`voces/`). ✅
-- **v0.5 — Easy Setup (`v0.5.0`):** Portable `VozChat.exe`, optional RVC installer, native spellchecker, and [`docs/INSTALACION.md`](docs/INSTALACION.md). ✅
-- **v1.x — Future Improvements:** Mix physical mic + TTS simultaneously, local Zero-Shot TTS (`Fish Speech` / `XTTS-v2`), Discord bot mode, more languages, and LAN mobile control.
+- **v0.1 – v0.5:** Text → Edge TTS → VB-Cable, `pywebview` UI, quick phrases, Piper offline, portable `VozChat.exe`, native spellchecker. ✅
+- **v1.0 — Live Mic Mixer + Qwen3-TTS:** Real mic + TTS mixer, mute-mic toggle, VU meter, 3-tab UI, and Qwen3-TTS 0.6B cloning. ✅
+- **v1.1 — Accelerated Qwen3 + VRAM Selector:** `faster-qwen3-tts` (CUDA Graphs), `0–12 GB` VRAM bar & engine cards, real synthesis cancelation. ✅
+- **v1.2 – v1.2.1 — UI Redesign & Accessibility (`37/40`):** Official icon/logo, local fonts, frameless `980×780` window, Settings modal, live perceptual volume + normalization, `?` Quick Guide, country-grouped voices. ✅
+- **v1.3 — Windows Installer & Free Updates (`v1.3.0`):** `VozChat-Setup.exe` (2-click updates, uninstaller, standalone Qwen3 setup) + non-blocking GitHub Releases update check. ✅
+- **Upcoming Phases:** Personal pronunciation dictionary, multi-language UI & voice filter, Soundboard with hotkeys/profiles, compact floating mode, and GitHub Pages site.
 
 ---
 

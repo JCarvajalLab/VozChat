@@ -5,6 +5,72 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-09
+
+### Added
+- **Instalador Windows (`scripts/vozchat.iss`, `instalar_qwen.bat`, `scripts/compilar_exe.ps1`):**
+  - Generación de `dist/VozChat-Setup.exe` con Inno Setup 6 en español (ruta por defecto `C:\VozChat`, acceso directo en Escritorio/Menú Inicio y desinstalador completo que consulta si conservar o eliminar `voces/`).
+  - Cierre y reinicio automático al actualizar sobre una instalación previa (`CloseApplications=yes`, `RestartApplications=yes`).
+  - Casilla opcional para instalar **Qwen3-TTS** al finalizar sin requerir Python preinstalado (`uv` portátil con Python 3.11 + PyTorch CUDA + `faster-qwen3-tts`).
+- **Aviso gratuito de actualizaciones (`vozchat/actualizaciones.py`, `vozchat/servidor.py`, `vozchat/web/`):**
+  - Consulta no bloqueante a la API pública de GitHub Releases (`GET /api/sistema/actualizacion`) mostrando banner superior (`Descargar` / `Más tarde`) y tarjeta fija en **Estado**.
+  - Validación de versión mínima de `.venv-qwen` y botón **Actualizar Qwen3** / **Última versión** (`POST /api/qwen/actualizar`) desde **Estado**, más etiqueta de versión (`v1.3.0`) en **Configuración**.
+  - Suite ampliada a **65 pruebas (`pytest`)** en verde y `pip-audit` limpio.
+
+## [1.2.1] - 2026-12-09
+
+### Added
+- **Guía rápida y accesibilidad (`vozchat/web/`):**
+  - Botón `?` en barra superior con modal de Guía rápida de 3 pasos (`CABLE Output` en Discord, `Enter` / `Shift+Clic` y atajos `Ctrl+Shift+Espacio` / `Esc`).
+  - Foco seguro en **Cancelar** para modales de peligro, focus trap con `Tab` en modales, `:focus-visible` en interruptor *Siempre en primer plano*, `role="tablist"` / `role="tab"` con flechas `←`/`→` y `role="progressbar"`.
+  - Botones `‹`/`›` en frases rápidas al desbordar horizontalmente y `Shift+Clic` para cargar frase en la caja sin reproducirla.
+- **Audio normalizado y volumen en vivo (`vozchat/audio/`, `vozchat/cola.py`):**
+  - `normalizar_audio()` equilibrando sonoridad base entre voces, curva perceptual (`nivel ** 1.7`) y ganancia por bloque en vivo (`obtener_volumen`) en VB-Cable y **Escucharme**.
+
+### Changed
+- Selector de voces ordenado alfabéticamente como `País · Nombre (código)` (ej. `México · Jorge (es-MX)`).
+- Barra de progreso vuelve automáticamente a `Listo para hablar` (`0% · 0.0 s`) tras `1.8 s` de completar, `Detener` se deshabilita en reposo, `#badge-cola` permanece visible mientras hay pendientes, contador estable en 1 línea con aviso amarillo/rojo y `#feedback-msg` de hasta 2 líneas.
+- `modal-config` agrupado en *Comportamiento* y *Archivos y mantenimiento* (sin selector de idioma deshabilitado ni *Restablecer* duplicado), confirmación modal unificada al desinstalar Qwen3 y guía directa hacia `Abrir` si no hay clips en `voces/`.
+- Suite ampliada a **60 pruebas (`pytest`)** en verde y auditoría Impeccable Critique subida de `26/40` a **`37/40 (92.5%)`**.
+
+## [1.2.0] - 2026-12-08
+
+### Added
+- **Identidad visual y logo oficial (`vozchat/assets/vozchat.ico`, `vozchat/web/logo.png`, `VozChat.spec`):**
+  - Nuevo isotipo oficial (monograma V con onda sonora) en formato multi-resolución `.ico` embebido en `VozChat.exe` y en la cabecera/favicon web.
+  - Tipografía moderna local empaquetada sin dependencias externas (`Space Grotesk` para títulos y `Plus Jakarta Sans` para cuerpo y controles, `.woff2` en `vozchat/web/fonts/`).
+- **Ventana sin marco y menú de Configuración (`vozchat/__main__.py`, `vozchat/servidor.py`, `vozchat/cache.py`):**
+  - Ventana `980×780` sin barra nativa de Windows (`frameless=True`) con arrastre desde toda la franja superior (`pywebview-drag-region`), botones **Minimizar (`—`)**, **Configuración (`⚙️`)** y **Cerrar (`✕`)** con confirmación modal (`"¿Cerrar VozChat?"`).
+  - Modal de **Configuración** (`#modal-config`) con interruptor **Siempre en primer plano**, selector **Idioma** *(próximamente)*, atajo global, acceso a `voces/`, **Limpiar caché** (`POST /api/cache/limpiar`), **Minimizar** y **Salir de VozChat** directo (`POST /api/sistema/salir`).
+- **Detección de GPU no compatible (`vozchat/tts/qwen.py`):**
+  - `_detectar_gpu_no_nvidia()` consulta `Win32_VideoController` cuando falta `nvidia-smi` para mostrar el nombre de GPUs AMD/Intel como no compatibles con NVIDIA CUDA.
+
+### Changed
+- **Rediseño UX/UI completo (`vozchat/web/`):**
+  - Paleta obsidiana profunda con acentos índigo y esmeralda-teal, iconos SVG consistentes en pestañas/botones/motores, selects con chevron propio, slider de volumen estilizado, scrollbars finos y pulso vivo en la barra de progreso.
+  - Pestaña **Estado** reorganizada sin doble caja exterior (2 columnas limpias con puntos de estado luminosos, bloque Qwen3 a lo ancho abajo y animación punto por punto al pulsar **Revisar de nuevo**).
+  - En la pestaña **Qwen3** sin instalar, se muestran la información y el aviso superior con **Ir a Estado**, deshabilitando el resto de controles de escritura/audio hasta instalarlo.
+  - Alineación exacta de bordes inferiores entre la columna izquierda y el **Historial** (`flex: 1` en `.composer-card`), y ocultamiento del banner rojo duplicado dentro de la vista **Estado**.
+  - Suite ampliada a **57 pruebas (`pytest`)** en verde y verificación visual con subagente `browser` a `980×780`.
+
+## [1.1.0] - 2026-12-08
+
+### Added
+- **Aceleración Qwen3-TTS y selector por VRAM (`vozchat/tts/qwen.py`, `vozchat/tts/_qwen_worker.py`, `instalar_qwen.bat`):**
+  - Integración de `faster-qwen3-tts` (CUDA Graphs) con modo dual `--engine faster` / `--engine standard` en `.venv-qwen` y precalentamiento en segundo plano al activar la pestaña **Qwen3**.
+  - Detector de GPU NVIDIA y VRAM (`detectar_gpu_vram`, `validar_motor_qwen`) con recomendación en UI y validación en `POST /api/config`.
+  - Panel visual de VRAM (`0`–`12 GB` con marcas en `3`, `4`, `6`, `8` y `12 GB`) y 3 tarjetas seleccionables (**TTS**, **Qwen3 Estándar** mín. `4 GB`, **Qwen3 Rápido** mín. `6 GB`) con bloqueo automático según VRAM disponible y modal de confirmación (`#modal-motor`).
+- **Barra de progreso y cancelación real (`vozchat/servidor.py`, `vozchat/web/`):**
+  - Barra fija bajo el cuadro de texto con porcentaje estimado, cronómetro en vivo y seguimiento de reproducción vía `GET /api/cola` hasta mostrar `Listo (X.X s).`.
+  - Cancelación inmediata de síntesis en curso al pulsar **Detener** (`hablar_epoch` + detención de worker), descartando audio cancelado sin añadirlo a cola ni historial.
+
+### Fixed
+- Estabilidad global de `faster-qwen3-tts` (`temperature=0.45`, `top_p=0.85`, `repetition_penalty=1.1`, `non_streaming_mode=True`) para evitar alucinaciones de sílabas extra en frases cortas.
+- Cierre inmediato sin bloqueos ni condiciones de carrera en `detener_worker_qwen()` (`_STATE_LOCK` + `_WORKER_EPOCH` + `to_thread.run_sync` en `servidor.py`).
+- Prevención de cierre inesperado de PortAudio en `vozchat/audio/reproductor.py` usando `OutputStream` propio y `_EVENTO_DETENER` en lugar de `sd.stop()` entre hilos cuando el monitor está desactivado.
+- Rechazo sin guardado en caché de audios silenciosos generados por Qwen3 (`HTTP 422`), mensaje preciso `"No hay audio reproduciéndose."` al detener en vacío, y corrección de altura/scroll en `vozchat/web/styles.css`.
+- Suite ampliada a **56 pruebas (`pytest`)** en verde.
+
 ## [1.0.0] - 2026-12-07
 
 ### Added

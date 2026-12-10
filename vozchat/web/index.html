@@ -5,41 +5,65 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="vozchat-token" content="__VOZCHAT_TOKEN__">
   <title>VozChat — Habla por VB-Cable</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%236366f1'/><path d='M16 7a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0v-6a3 3 0 0 1 3-3zm-6 8a1 1 0 0 1 2 0 4 4 0 0 0 8 0 1 1 0 1 1 2 0 6 6 0 0 1-5 5.91V23h2a1 1 0 1 1 0 2h-6a1 1 0 1 1 0-2h2v-2.09A6 6 0 0 1 10 15z' fill='white'/></svg>">
-  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="icon" type="image/png" href="/static/logo.png">
+  <link rel="stylesheet" href="/static/styles.css?v=ux6">
 </head>
 <body>
   <div class="app-shell">
-    <header class="topbar">
+    <header class="topbar pywebview-drag-region" title="Arrastra desde la barra superior para mover la ventana">
       <div class="brand">
-        <span class="brand-mark" aria-hidden="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
-            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
-            <line x1="12" x2="12" y1="19" y2="22"/>
-          </svg>
-        </span>
+        <img src="/static/logo.png" alt="Logo de VozChat" class="brand-logo" width="38" height="38">
         <div>
           <h1>VozChat</h1>
           <p class="subtitle">Puente de voz local para VB-Cable</p>
         </div>
       </div>
 
-      <nav class="tab-switch" aria-label="Vistas principales">
-        <button id="tab-tts" class="tab-btn active" type="button" aria-pressed="true">TTS</button>
-        <button id="tab-qwen" class="tab-btn" type="button" aria-pressed="false">Qwen3</button>
-        <button id="tab-estado" class="tab-btn" type="button" aria-pressed="false">
+      <nav class="tab-switch" role="tablist" aria-label="Vistas principales">
+        <button id="tab-tts" class="tab-btn active" type="button" role="tab" aria-selected="true">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+          </svg>
+          <span>TTS</span>
+        </button>
+        <button id="tab-qwen" class="tab-btn" type="button" role="tab" aria-selected="false">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
+          </svg>
+          <span>Qwen3</span>
+        </button>
+        <button id="tab-estado" class="tab-btn" type="button" role="tab" aria-selected="false">
           <span id="estado-pill-dot" class="dot dot-neutro" aria-hidden="true"></span>
           <span id="estado-pill-texto">Estado</span>
         </button>
       </nav>
 
       <div class="topbar-actions">
-        <label class="toggle-chip" title="Mantener ventana encima de juegos u otras apps">
-          <input id="chk-siempre-visible" type="checkbox">
-          <span>Fijar</span>
-        </label>
-        <span id="badge-atajo" class="shortcut-badge" title="Atajo global para enfocar VozChat">Ctrl+Shift+Espacio</span>
+        <button id="btn-ayuda" class="btn-icon" type="button" title="Guía rápida (conectar Discord y atajos)" aria-label="Guía rápida de inicio">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10"/>
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+            <line x1="12" y1="17" x2="12.01" y2="17"/>
+          </svg>
+        </button>
+        <button id="btn-minimizar" class="btn-icon" type="button" title="Minimizar ventana" aria-label="Minimizar ventana">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+        </button>
+        <button id="btn-config" class="btn-icon" type="button" title="Configuración" aria-label="Configuración">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1.02 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+        <button id="btn-cerrar-app" class="btn-icon btn-icon-close" type="button" title="Cerrar VozChat" aria-label="Cerrar VozChat">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <line x1="6" y1="6" x2="18" y2="18"/>
+            <line x1="18" y1="6" x2="6" y2="18"/>
+          </svg>
+        </button>
       </div>
     </header>
 
@@ -54,18 +78,38 @@
       </div>
     </div>
 
+    <div id="banner-actualizacion" class="update-banner hidden" role="status">
+      <div class="alert-content">
+        <strong>Actualización disponible:</strong>
+        <span id="texto-actualizacion">Hay una nueva versión de VozChat lista en GitHub.</span>
+      </div>
+      <div class="header-actions">
+        <button id="btn-descargar-update" class="btn btn-sm btn-primary" type="button">Descargar</button>
+        <button id="btn-cerrar-update" class="btn btn-sm btn-ghost" type="button">Más tarde</button>
+      </div>
+    </div>
+
     <!-- Vista principal: Escribir -->
     <main id="vista-escribir" class="workspace-grid">
       <section class="left-column">
+        <div id="qwen-no-instalado" class="qwen-missing-banner hidden">
+          <span>Qwen3-TTS no está instalado. Para habilitarlo debes instalar Qwen3 desde la pestaña Estado.</span>
+          <button id="btn-qwen-ir-estado" class="btn btn-secondary btn-xs" type="button">Ir a Estado</button>
+        </div>
+
         <div class="card composer-card" aria-label="Escribir mensaje">
           <div class="quick-phrases-bar">
-            <div id="lista-frases" class="quick-chips" aria-label="Frases rápidas"></div>
+            <button id="btn-frases-izq" class="quick-scroll-btn hidden" type="button" aria-label="Ver frases anteriores" title="Ver frases anteriores">‹</button>
+            <div id="lista-frases" class="quick-chips" aria-label="Frases rápidas (clic para hablar, Shift+clic para cargar)"></div>
+            <button id="btn-frases-der" class="quick-scroll-btn hidden" type="button" aria-label="Ver más frases rápidas" title="Ver más frases rápidas">›</button>
             <button id="btn-editar-frases" class="btn btn-ghost btn-xs" type="button">Editar</button>
           </div>
 
           <div id="editor-frases" class="phrase-editor hidden">
+            <label for="input-nueva-frase" class="sr-only">Nueva frase rápida</label>
             <input id="input-nueva-frase" type="text" maxlength="80" placeholder="Nueva frase rápida (ej. ya vuelvo)">
             <button id="btn-agregar-frase" class="btn btn-secondary btn-xs" type="button">Agregar</button>
+            <button id="btn-restablecer-frases" class="btn btn-ghost btn-xs" type="button" title="Restaurar frases predeterminadas">Restablecer</button>
           </div>
 
           <label for="texto-input" class="sr-only">Escribe lo que quieres decir</label>
@@ -79,6 +123,16 @@
             autofocus
           ></textarea>
 
+          <div id="synth-progress-wrap" class="synth-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-live="polite">
+            <div class="synth-progress-top">
+              <span id="synth-progress-label" class="synth-progress-label">Listo para hablar</span>
+              <span id="synth-progress-stats" class="synth-progress-stats">0% · 0.0 s</span>
+            </div>
+            <div class="meter-track synth-progress-track" aria-hidden="true">
+              <div id="synth-progress-fill" class="meter-fill"></div>
+            </div>
+          </div>
+
           <div id="barra-ortografia" class="spell-bar hidden" aria-live="polite"></div>
 
           <div class="composer-footer">
@@ -88,8 +142,19 @@
               <span id="feedback-msg" class="feedback-msg" aria-live="polite"></span>
             </div>
             <div class="composer-actions">
-              <button id="btn-detener" class="btn btn-secondary" type="button">Detener</button>
-              <button id="btn-hablar" class="btn btn-primary" type="button">Hablar ↵</button>
+              <button id="btn-detener" class="btn btn-secondary" type="button" title="Detener audio y síntesis (Esc)" disabled>
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <rect x="6" y="6" width="12" height="12" rx="2"/>
+                </svg>
+                <span>Detener</span>
+              </button>
+              <button id="btn-hablar" class="btn btn-primary" type="button" title="Enviar mensaje (Enter) · Atajo global: Ctrl+Shift+Espacio">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                </svg>
+                <span>Hablar ↵</span>
+              </button>
             </div>
           </div>
         </div>
@@ -106,13 +171,18 @@
                       <option value="">Seleccionar un clip</option>
                     </select>
                     <button id="btn-abrir-voces-qwen" class="btn btn-ghost btn-xs" type="button" title="Abrir carpeta voces/ en el Explorador">Abrir</button>
-                    <button id="btn-recargar-voces-qwen" class="btn btn-ghost btn-xs" type="button" title="Recargar lista de clips">↻</button>
+                    <button id="btn-recargar-voces-qwen" class="btn btn-ghost btn-xs" type="button" title="Recargar lista de clips" aria-label="Recargar lista de clips">
+                      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <polyline points="23 4 23 10 17 10"/>
+                        <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+                      </svg>
+                    </button>
                   </div>
                   <p id="qwen-hint" class="hint mode-hint">Usa un clip limpio de 3–15 s (.wav o .mp3) en voces/.</p>
                 </div>
 
                 <div id="qwen-ref-bloque" class="control-group control-wide hidden">
-                  <label>Texto del clip (opcional — mejora el acento con modo ICL)</label>
+                  <label for="input-qwen-ref-text">Transcripción exacta del clip (opcional — mejora el acento)</label>
 
                   <div id="qwen-ref-sin-txt" class="hidden">
                     <button id="btn-agregar-qwen-txt" class="btn btn-secondary btn-xs" type="button">Agregar texto del clip</button>
@@ -154,7 +224,7 @@
                   disabled
                 >Silenciar micro</button>
               </div>
-              <div id="mic-meter-wrap" class="mic-meter-row hidden" aria-label="Nivel de micrófono en vivo">
+              <div id="mic-meter-wrap" class="mic-meter-row hidden" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Nivel de micrófono en vivo">
                 <div class="mic-meter-track">
                   <div id="mic-meter-fill" class="mic-meter-fill"></div>
                 </div>
@@ -184,7 +254,7 @@
           <h2>Historial</h2>
           <button id="btn-limpiar-historial" class="btn btn-ghost btn-xs" type="button">Limpiar</button>
         </div>
-        <p class="hint">Clic para repetir y cargar en la caja.</p>
+        <p class="hint">Clic para cargar en la caja de texto.</p>
         <ul id="lista-historial" class="history-list">
           <li class="empty-state">Aún no has enviado mensajes.</li>
         </ul>
@@ -219,10 +289,188 @@
         <span id="meter-valor" class="meter-value">0%</span>
       </div>
 
+      <div id="vram-panel" class="vram-panel">
+        <div class="vram-header">
+          <span class="vram-title">GPU y selector de motor</span>
+          <span id="vram-resumen" class="vram-badge">Detectando GPU...</span>
+        </div>
+
+        <div class="vram-scale" aria-label="VRAM disponible de 0 a 12 GB">
+          <div class="vram-bar-track">
+            <div id="vram-bar-fill" class="vram-bar-fill"></div>
+            <span class="vram-marker" style="left: 25%"></span>
+            <span class="vram-marker" style="left: 33.33%"></span>
+            <span class="vram-marker" style="left: 50%"></span>
+            <span class="vram-marker" style="left: 66.67%"></span>
+          </div>
+          <div class="vram-ticks" aria-hidden="true">
+            <span class="vram-tick" style="left: 0%">0 GB</span>
+            <span class="vram-tick" style="left: 25%">3 GB</span>
+            <span class="vram-tick" style="left: 33.33%">4 GB</span>
+            <span class="vram-tick" style="left: 50%">6 GB</span>
+            <span class="vram-tick" style="left: 66.67%">8 GB</span>
+            <span class="vram-tick vram-tick-end">12 GB</span>
+          </div>
+        </div>
+
+        <div class="motor-grid" role="group" aria-label="Selector de motor de voz">
+          <button id="card-motor-tts" type="button" class="motor-card">
+            <div class="motor-card-top">
+              <span class="motor-card-title">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+                </svg>
+                <span>TTS</span>
+              </span>
+              <span id="badge-motor-tts" class="motor-card-badge">Disponible</span>
+            </div>
+            <span class="motor-card-meta">No requiere GPU · ~0.5 s</span>
+          </button>
+
+          <button id="card-motor-qwen-std" type="button" class="motor-card">
+            <div class="motor-card-top">
+              <span class="motor-card-title">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="4" y="4" width="16" height="16" rx="3"/>
+                  <path d="M9 9h6v6H9z"/>
+                </svg>
+                <span>Qwen3 Estándar</span>
+              </span>
+              <span id="badge-motor-qwen-std" class="motor-card-badge">Mín. 4 GB</span>
+            </div>
+            <span class="motor-card-meta">Mín. 4 GB VRAM · ~10–25 s</span>
+          </button>
+
+          <button id="card-motor-qwen-fast" type="button" class="motor-card">
+            <div class="motor-card-top">
+              <span class="motor-card-title">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                </svg>
+                <span>Qwen3 Rápido</span>
+              </span>
+              <span id="badge-motor-qwen-fast" class="motor-card-badge">Mín. 6 GB</span>
+            </div>
+            <span class="motor-card-meta">Mín. 6 GB VRAM · ~1–3 s</span>
+          </button>
+        </div>
+      </div>
+
       <ul id="lista-diagnostico" class="diag-list"></ul>
     </section>
   </div>
 
-  <script src="/static/app.js"></script>
+  <div
+    id="modal-motor"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modal-motor-titulo"
+  >
+    <div class="modal-card">
+      <h2 id="modal-motor-titulo" class="modal-title">¿Cambiar de motor?</h2>
+      <p id="modal-motor-texto" class="modal-text"></p>
+      <div class="modal-actions">
+        <button id="btn-modal-cancelar" class="btn btn-secondary btn-sm" type="button">Cancelar</button>
+        <button id="btn-modal-confirmar" class="btn btn-primary btn-sm" type="button">Sí, cambiar</button>
+      </div>
+    </div>
+  </div>
+
+  <div
+    id="modal-config"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modal-config-titulo"
+  >
+    <div class="modal-card modal-config-card">
+      <div class="modal-header-row">
+        <div class="modal-title-group">
+          <h2 id="modal-config-titulo" class="modal-title">Configuración</h2>
+          <span id="cfg-version" class="cfg-version">v1.3.0</span>
+        </div>
+        <button id="btn-cfg-cerrar" class="btn btn-ghost btn-xs" type="button">Cerrar</button>
+      </div>
+
+      <div class="cfg-list">
+        <p class="cfg-section-title">Comportamiento</p>
+        <div class="cfg-row">
+          <div class="cfg-info">
+            <label for="chk-siempre-visible" class="cfg-label">Siempre en primer plano</label>
+            <span class="cfg-desc">Mantiene la ventana visible encima de juegos u otras apps</span>
+          </div>
+          <label class="switch" title="Activar o desactivar siempre en primer plano">
+            <input id="chk-siempre-visible" type="checkbox">
+            <span class="switch-slider" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div class="cfg-row">
+          <div class="cfg-info">
+            <span class="cfg-label">Atajo global</span>
+            <span class="cfg-desc">Enfoca VozChat desde cualquier juego o app</span>
+          </div>
+          <span id="badge-atajo" class="shortcut-badge">Ctrl+Shift+Espacio</span>
+        </div>
+
+        <p class="cfg-section-title">Archivos y mantenimiento</p>
+        <div class="cfg-row">
+          <div class="cfg-info">
+            <span class="cfg-label">Carpeta de voces</span>
+            <span class="cfg-desc">Clips de Qwen3 (.wav/.mp3) y modelos offline</span>
+          </div>
+          <button id="btn-cfg-voces" class="btn btn-secondary btn-xs" type="button">Abrir voces/</button>
+        </div>
+
+        <div class="cfg-row">
+          <div class="cfg-info">
+            <span class="cfg-label">Caché de audio</span>
+            <span class="cfg-desc">Libera audios guardados en disco y memoria</span>
+          </div>
+          <button id="btn-limpiar-cache" class="btn btn-secondary btn-xs" type="button">Limpiar caché</button>
+        </div>
+      </div>
+
+      <p id="cfg-feedback" class="diag-feedback hidden" aria-live="polite"></p>
+
+      <div class="modal-actions modal-actions-split">
+        <button id="btn-cfg-minimizar" class="btn btn-secondary btn-sm" type="button">Minimizar</button>
+        <button id="btn-salir-app" class="btn btn-danger btn-sm" type="button">Salir de VozChat</button>
+      </div>
+    </div>
+  </div>
+
+  <div
+    id="modal-ayuda"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modal-ayuda-titulo"
+  >
+    <div class="modal-card modal-config-card">
+      <div class="modal-header-row">
+        <h2 id="modal-ayuda-titulo" class="modal-title">Guía rápida de VozChat</h2>
+        <button id="btn-ayuda-cerrar" class="btn btn-ghost btn-xs" type="button">Cerrar</button>
+      </div>
+      <ol class="help-steps">
+        <li>
+          <strong>Configura Discord o tu juego (una sola vez):</strong>
+          <span>En los ajustes de voz, elige <code>CABLE Output</code> como tu micrófono de entrada.</span>
+        </li>
+        <li>
+          <strong>Escribe y habla al instante:</strong>
+          <span>Escribe en la caja y presiona <code>Enter</code>. En las frases rápidas, haz clic para hablar al tiro o <code>Shift+Clic</code> para solo copiarlas en la caja.</span>
+        </li>
+        <li>
+          <strong>Atajos cómodos mientras juegas:</strong>
+          <span>Usa <code>Ctrl+Shift+Espacio</code> para traer VozChat al frente y <code>Esc</code> para detener el audio al momento.</span>
+        </li>
+      </ol>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=ux6"></script>
 </body>
 </html>

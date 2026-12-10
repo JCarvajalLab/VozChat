@@ -14,7 +14,6 @@ from vozchat.audio.reproductor import (
     ErrorReproduccion,
     _obtener_sd,
     _reproducir_en_stream,
-    aplicar_volumen,
     detener_reproduccion,
     reproducir_pcm,
 )
@@ -41,10 +40,12 @@ class ColaMensajes:
         self,
         al_error: Callable[[Exception], None] | None = None,
         mezclador: MezcladorMicrofono | None = None,
+        obtener_volumen: Callable[[], float] | None = None,
     ) -> None:
         self._cola: queue.Queue[ElementoCola] = queue.Queue()
         self._al_error = al_error
         self._mezclador = mezclador
+        self._obtener_volumen = obtener_volumen
         self._lock = threading.Lock()
         self._reproduciendo = False
         self._hilo = threading.Thread(target=self._bucle, daemon=True)
@@ -89,18 +90,17 @@ class ColaMensajes:
                 and elemento.monitor_id != elemento.salida_id
             ):
                 audio_sd = _obtener_sd()
-                datos_mon = aplicar_volumen(
-                    elemento.audio.muestras, volumen=elemento.volumen
-                )
+                lector_vol = self._obtener_volumen or (lambda: elemento.volumen)
 
                 def _mon() -> None:
                     try:
                         _reproducir_en_stream(
                             audio_sd,
-                            datos_mon,
+                            elemento.audio.muestras,
                             elemento.audio.frecuencia,
                             elemento.monitor_id,
                             _EVENTO_DETENER,
+                            obtener_volumen=lector_vol,
                         )
                     except Exception as exc:  # noqa: BLE001
                         errores.append(exc)
@@ -113,6 +113,7 @@ class ColaMensajes:
                 elemento.audio.frecuencia,
                 volumen=elemento.volumen,
                 evento_detener=_EVENTO_DETENER,
+                obtener_volumen=self._obtener_volumen,
             )
             if hilo_monitor is not None:
                 hilo_monitor.join()
@@ -127,6 +128,7 @@ class ColaMensajes:
             bloquear=True,
             volumen=elemento.volumen,
             dispositivo_monitor=elemento.monitor_id,
+            obtener_volumen=self._obtener_volumen,
         )
 
     def _bucle(self) -> None:
