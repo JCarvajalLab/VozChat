@@ -713,8 +713,6 @@
         });
         li.appendChild(btn);
       } else if (item.accion === "descargar_qwen_bat") {
-        const filaBtns = document.createElement("div");
-        filaBtns.className = "header-actions";
         const btnInst = document.createElement("button");
         btnInst.id = "btn-instalar-qwen";
         btnInst.type = "button";
@@ -729,16 +727,7 @@
             iniciarInstalacionQwen();
           }
         });
-        const btnBat = document.createElement("button");
-        btnBat.id = "btn-guardar-qwen-bat";
-        btnBat.type = "button";
-        btnBat.className = "btn btn-secondary btn-sm diag-action";
-        btnBat.textContent = "Guardar .bat";
-        btnBat.disabled = instalandoQwenActivo;
-        btnBat.addEventListener("click", () => descargarInstaladorQwen());
-        filaBtns.appendChild(btnInst);
-        filaBtns.appendChild(btnBat);
-        li.appendChild(filaBtns);
+        li.appendChild(btnInst);
 
         const barraWrap = document.createElement("div");
         barraWrap.id = "qwen-progreso-wrap";
@@ -1083,14 +1072,12 @@
   function actualizarControlesInstalacionQwen(activo) {
     instalandoQwenActivo = activo;
     const btnInst = document.getElementById("btn-instalar-qwen");
-    const btnBat = document.getElementById("btn-guardar-qwen-bat");
     const wrap = document.getElementById("qwen-progreso-wrap");
     if (btnInst) {
       btnInst.textContent = activo ? "Cancelar instalación" : "Instalar Qwen3";
       btnInst.classList.toggle("btn-danger", activo);
       btnInst.classList.toggle("btn-primary", !activo);
     }
-    if (btnBat) btnBat.disabled = activo;
     if (wrap) wrap.classList.toggle("hidden", !activo);
   }
 
