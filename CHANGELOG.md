@@ -5,6 +5,20 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-09
+
+### Added
+- **Instalador Windows (`scripts/vozchat.iss`, `instalar_qwen.bat`, `scripts/compilar_exe.ps1`):**
+  - Generación de `dist/VozChat-Setup.exe` con Inno Setup 6 en español (ruta por defecto `C:\VozChat`, acceso directo en Escritorio/Menú Inicio y desinstalador completo que consulta si conservar o eliminar `voces/`).
+  - Cierre y reinicio automático al actualizar sobre una instalación previa (`CloseApplications=yes`, `RestartApplications=yes`).
+  - Casilla opcional para instalar **Qwen3-TTS** al finalizar sin requerir Python preinstalado (`uv` portátil con Python 3.11 + PyTorch CUDA + `faster-qwen3-tts`).
+- **Aviso gratuito de actualizaciones (`vozchat/actualizaciones.py`, `vozchat/servidor.py`, `vozchat/web/`):**
+  - Consulta no bloqueante a la API pública de GitHub Releases (`GET /api/sistema/actualizacion`) mostrando banner superior (`Descargar` / `Más tarde`) y tarjeta fija en **Estado**.
+  - Validación de versión mínima de `.venv-qwen` y botón **Actualizar Qwen3** / **Última versión** (`POST /api/qwen/actualizar`) desde **Estado**, más etiqueta de versión (`v1.3.0`) en **Configuración**.
+  - Suite ampliada a **65 pruebas (`pytest`)** en verde y `pip-audit` limpio.
+
+## [1.2.1] - 2026-12-09
+
 ### Added
 - **Guía rápida y accesibilidad (`vozchat/web/`):**
   - Botón `?` en barra superior con modal de Guía rápida de 3 pasos (`CABLE Output` en Discord, `Enter` / `Shift+Clic` y atajos `Ctrl+Shift+Espacio` / `Esc`).

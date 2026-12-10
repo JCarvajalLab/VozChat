@@ -225,8 +225,7 @@ def ejecutar_diagnostico(
                 titulo="Voces clonadas (Qwen3-TTS)",
                 estado="amarillo",
                 mensaje=(
-                    "Qwen3-TTS no instalado (opcional). Instala aquí o descarga instalar_qwen.bat "
-                    f"junto a VozChat; se guardará en: {qwen_ruta}{sufijo_gpu}"
+                    f"Qwen3-TTS no instalado (opcional). Se instalará en: {qwen_ruta}{sufijo_gpu}"
                 ),
                 accion="descargar_qwen_bat",
                 url="/api/qwen/descargar-instalador",

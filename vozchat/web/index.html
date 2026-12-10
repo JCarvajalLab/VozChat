@@ -6,7 +6,7 @@
   <meta name="vozchat-token" content="__VOZCHAT_TOKEN__">
   <title>VozChat — Habla por VB-Cable</title>
   <link rel="icon" type="image/png" href="/static/logo.png">
-  <link rel="stylesheet" href="/static/styles.css?v=ux2">
+  <link rel="stylesheet" href="/static/styles.css?v=ux6">
 </head>
 <body>
   <div class="app-shell">
@@ -75,6 +75,17 @@
       <div class="header-actions">
         <button id="btn-descargar-vbcable-alerta" class="btn btn-sm btn-primary hidden" type="button">Descargar VB-Cable</button>
         <button id="btn-ir-diagnostico" class="btn btn-sm btn-secondary" type="button">Ver estado</button>
+      </div>
+    </div>
+
+    <div id="banner-actualizacion" class="update-banner hidden" role="status">
+      <div class="alert-content">
+        <strong>Actualización disponible:</strong>
+        <span id="texto-actualizacion">Hay una nueva versión de VozChat lista en GitHub.</span>
+      </div>
+      <div class="header-actions">
+        <button id="btn-descargar-update" class="btn btn-sm btn-primary" type="button">Descargar</button>
+        <button id="btn-cerrar-update" class="btn btn-sm btn-ghost" type="button">Más tarde</button>
       </div>
     </div>
 
@@ -376,7 +387,10 @@
   >
     <div class="modal-card modal-config-card">
       <div class="modal-header-row">
-        <h2 id="modal-config-titulo" class="modal-title">Configuración</h2>
+        <div class="modal-title-group">
+          <h2 id="modal-config-titulo" class="modal-title">Configuración</h2>
+          <span id="cfg-version" class="cfg-version">v1.3.0</span>
+        </div>
         <button id="btn-cfg-cerrar" class="btn btn-ghost btn-xs" type="button">Cerrar</button>
       </div>
 
@@ -457,6 +471,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=ux2"></script>
+  <script src="/static/app.js?v=ux6"></script>
 </body>
 </html>

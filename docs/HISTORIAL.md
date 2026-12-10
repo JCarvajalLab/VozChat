@@ -7,18 +7,19 @@
 
 ## 1. Estado actual
 
-- **Versión actual:** `v1.2.1` (Normalización y volumen en vivo + mejoras UX/accesibilidad `37/40`) integrada en `develop`.
+- **Versión actual:** `v1.3.0` (Instalador Windows `VozChat-Setup.exe` + aviso de actualizaciones vía GitHub Releases y actualización Qwen3) lista en `feature/v1.3-instalador-y-actualizaciones` para PR hacia `develop`.
 - **Repositorio:** `JCarvajalLab/VozChat` (público, licencia MIT, releases publicados hasta `v1.0.0`, `v1.2.1` integrado en `develop`).
 - **Ramas activas:**
   - `main` (producción, contiene `v1.0.0`).
   - `develop` (integración, contiene hasta `v1.2.1`).
+  - `feature/v1.3-instalador-y-actualizaciones` (Fase 1 del roadmap: instalador Inno Setup y comprobación gratuita de actualizaciones).
 - **Qué funciona hoy:**
   - **Puente mezclador Micrófono + TTS (`vozchat/audio/mezclador.py`):** captura micrófono físico (`listar_dispositivos_entrada`, filtrando `CABLE Output` y wrappers como `"Controlador primario de captura de sonido"`) y lo mezcla en vivo con el audio sintetizado hacia `CABLE Input` (`_BLOQUE_FRAMES = 1024`, `_LATENCIA_STREAM = 0.06`, cola acotada a ~120 ms), con botón **Silenciar micro**, altímetro en vivo (`GET /api/microfono/nivel`) y monitoreo sin eco.
   - **Clonación de voz opcional Qwen3-TTS 0.6B (`vozchat/tts/qwen.py`, `_qwen_worker.py`):** worker GPU persistente en `.venv-qwen` con soporte dual `--engine faster` (`faster-qwen3-tts` con CUDA Graphs, mín. `6 GB` VRAM, ~1–3 s por frase) y `--engine standard` (`qwen-tts`, mín. `4 GB` VRAM), precalentamiento en segundo plano, parámetros de estabilidad global (`temperature=0.45`, `top_p=0.85`, `repetition_penalty=1.1`, `non_streaming_mode=True`), caché de `create_voice_clone_prompt`, división por oraciones, modo **ICL** editable desde la UI (`POST /api/qwen/ref-text` → `.txt`), validación de VRAM (`detectar_gpu_vram`, `validar_motor_qwen`) e instalador/desinstalador desde **Estado** (`instalar_qwen.bat`).
   - **Interfaz en 3 pestañas (`TTS` | `Qwen3` | `Estado`):** ventana `980×780` sin marco (`frameless=True`) con icono oficial (`vozchat.ico`), fuentes locales `Space Grotesk` + `Plus Jakarta Sans`, menú de **Configuración (`⚙️`)** (siempre en primer plano, idioma próximamente, limpiar caché, salir directo) y **Cerrar (`✕`)** con confirmación; barra fija de progreso (`% · s`) con cancelación real, panel VRAM `0`–`12 GB` (incluyendo detección de GPUs AMD/Intel sin CUDA), animación paso a paso en **Revisar de nuevo** y bloqueo de controles en **Qwen3** cuando aún no está instalado.
   - **Ejecutable portable `dist/VozChat.exe`** (~48 MB base sin consola `960x750`), con rutas portables (`vozchat/rutas.py`: `voces/`, `cache/`, `.venv-qwen/`).
   - **Escritura, accesibilidad y diagnóstico:** barra de sugerencias ortográficas offline (`vozchat/ortografia.py`), historial que recarga la frase en la caja, botones **Abrir** / **↻**, detección en vivo al pulsar *Revisar de nuevo*, README bilingüe (`README.md` + `README.es.md`).
-  - **Suite completa:** 60/60 pruebas automatizadas (`pytest`) en verde y puntuación Impeccable Critique `37/40 (92.5%)` verificada en Chrome `980×780` con `0` errores/issues.
+  - **Suite completa:** 65/65 pruebas automatizadas (`pytest`) en verde y `pip-audit` sin vulnerabilidades.
 
 ---
 
@@ -35,20 +36,23 @@
 ## 3. Próximo a realizar
 
 - **Revisión humana (Deo):**
-  - Mergear `develop` → `main` cuando corresponda liberar nueva versión pública (`v1.2.1`).
-- **Opciones futuras aprobadas:**
-  1. Instalador Windows (`VozChat-Setup.exe` con Inno Setup y descarga opcional de `.venv-qwen` sin depender de Python preinstalado; limpieza de archivos/caché obsoleta respetando `voces/`).
-  2. Selector funcional de idioma (`Español` / `English`) junto con filtro de idioma de voces en `edge-tts` (`Español`, `English`, `Multilingual`, `Todos`: inglés, japonés, portugués, francés, etc.).
-  3. Panel de sonidos (**Soundboard**): clips `.mp3`/`.wav` configurables con **hotkeys globales** (`F1`–`F6` / `Ctrl+1..4`) y **perfiles** de sonidos.
-  4. **Diccionario de pronunciación personal** (editable, ej. `gg` → `yiyi`, `wtf` → `what the fuck`, apodos).
-  5. Aviso gratuito de nueva versión vía API pública de GitHub Releases (y actualización guiada de `VozChat` / `.venv-qwen` si cambia la versión mínima requerida).
-  6. **Modo compacto / Mini-barra flotante** (prototipo en etapa final para evaluar si se conserva).
-  7. Web de presentación gratuita en **GitHub Pages** + video corto explicativo (sin distribuir clips con copyright).
+  - Revisar y mergear el PR de `feature/v1.3-instalador-y-actualizaciones` → `develop` (y luego `develop` → `main` para liberar `v1.3.0` con `VozChat-Setup.exe`).
+- **Siguientes fases planificadas:**
+  1. **Fase 2 (`v1.4.0`):** Diccionario de pronunciación personal editable (`gg` → `yiyi`, `wtf` → `what the fuck`, apodos) + selector funcional de idioma (`Español` / `English`) con filtro multiidioma de voces en `edge-tts` (`Español`, `English`, `Multilingual`, `Todos`).
+  2. **Fase 3 (`v1.5.0`):** Panel de sonidos (**Soundboard**) configurable con `.mp3`/`.wav`, **hotkeys globales** (`F1`–`F6` / `Ctrl+1..4`) y **perfiles** de sonidos.
+  3. **Fase 4 (`v1.6.0` / Cierre):** Prototipo de **Modo compacto / Mini-barra flotante** para evaluar en pantalla + web gratuita en **GitHub Pages** y video corto explicativo (sin distribuir clips con copyright).
 - **Descartados:** soporte GPU AMD, modelos 1.7B de emociones/VoiceDesign (alto costo en rendimiento), exportar audio, borrado diario de caché y atenuación/silenciado automático de micrófono (*ducking*).
 
 ---
 
 ## 4. Registro cronológico de cambios
+
+### [2026-12-09] Iteración v1.3.0 — Instalador Windows (`VozChat-Setup.exe`) y aviso de actualizaciones
+- **Qué se hizo:**
+  - **Aviso gratuito de actualizaciones (`vozchat/actualizaciones.py`, `vozchat/servidor.py`, `vozchat/web/`):** consulta no bloqueante a GitHub Releases API (`GET /api/sistema/actualizacion`) con banner superior descartable (`Descargar` → abre Releases con validación de URL; `Más tarde` → mantiene la tarjeta visible en la parte superior de **Estado**).
+  - **Actualización de Qwen3 en 1 clic:** lectura rápida de versión instalada desde `.venv-qwen/Lib/site-packages/*.dist-info/METADATA`, endpoint `POST /api/qwen/actualizar` y botón dinámico en **Estado** (`Actualizar Qwen3 (recomendado)` vs `Última versión` deshabilitado).
+  - **Instalador Windows (`scripts/vozchat.iss`, `instalar_qwen.bat`, `scripts/compilar_exe.ps1`):** instalador Inno Setup 6 en español (`C:\VozChat`), acceso directo en Escritorio/Menú Inicio, cierre y reinicio automático al actualizar (`CloseApplications=yes`, `RestartApplications=yes`), desinstalador completo (pregunta si conservar o borrar `voces/`) y componente opcional para instalar **Qwen3-TTS** incluso sin Python previo (descargando `uv` portátil + Python 3.11 + PyTorch CUDA).
+  - **Validación:** 65/65 `pytest` en verde, `pip-audit` sin vulnerabilidades y compilación de `dist/VozChat.exe` + `dist/VozChat-Setup.exe`.
 
 ### [2026-12-09] Iteración v1.2.1 — Volumen en vivo, normalización y mejoras UX/accesibilidad (`37/40`)
 - **Qué se hizo:**

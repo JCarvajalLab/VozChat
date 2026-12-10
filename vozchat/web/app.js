@@ -61,6 +61,11 @@
   const alertaCriticaTexto = document.getElementById("alerta-critica-texto");
   const btnDescargarVbCableAlerta = document.getElementById("btn-descargar-vbcable-alerta");
   const btnIrDiagnostico = document.getElementById("btn-ir-diagnostico");
+  const bannerActualizacion = document.getElementById("banner-actualizacion");
+  const textoActualizacion = document.getElementById("texto-actualizacion");
+  const btnDescargarUpdate = document.getElementById("btn-descargar-update");
+  const btnCerrarUpdate = document.getElementById("btn-cerrar-update");
+  const cfgVersion = document.getElementById("cfg-version");
   const tabTts = document.getElementById("tab-tts");
   const tabQwen = document.getElementById("tab-qwen");
   const tabEstado = document.getElementById("tab-estado");
@@ -193,7 +198,7 @@
       btnDetener.disabled = bloquear || (!hablarAbortController && !timerPollingCola);
     }
     if (btnEditarFrases) btnEditarFrases.disabled = bloquear;
-    if (selectMicrofono) selectMicrofono.disabled = bloquear;
+    if (selectMicrofono) selectMicrofono.disabled = bloquear || !vbCableDisponibleActual;
     if (btnSilenciarMicro) btnSilenciarMicro.disabled = bloquear || !microActivoActual;
     if (selectMonitor) selectMonitor.disabled = bloquear;
     if (rangeVolumen) rangeVolumen.disabled = bloquear;
@@ -636,6 +641,32 @@
       btnDescargarVbCableAlerta.classList.add("hidden");
     }
 
+    if (actualizacionRemotaInfo && actualizacionRemotaInfo.hay_actualizacion) {
+      const liUpd = document.createElement("li");
+      liUpd.className = "diag-item estado-info diag-item-wide";
+
+      const cuerpoUpd = document.createElement("div");
+      cuerpoUpd.className = "diag-body";
+      const titUpd = document.createElement("div");
+      titUpd.className = "diag-title";
+      titUpd.textContent = `Actualización disponible (${actualizacionRemotaInfo.version_remota})`;
+      const msgUpd = document.createElement("div");
+      msgUpd.className = "diag-msg";
+      msgUpd.textContent = `Tienes v${actualizacionRemotaInfo.version_actual}. Descarga la nueva versión desde GitHub Releases.`;
+      cuerpoUpd.appendChild(titUpd);
+      cuerpoUpd.appendChild(msgUpd);
+
+      const btnUpdApp = document.createElement("button");
+      btnUpdApp.type = "button";
+      btnUpdApp.className = "btn btn-primary btn-sm diag-action";
+      btnUpdApp.textContent = "Descargar";
+      btnUpdApp.addEventListener("click", () => abrirDescargaConFeedback(btnUpdApp));
+
+      liUpd.appendChild(cuerpoUpd);
+      liUpd.appendChild(btnUpdApp);
+      listaDiag.appendChild(liUpd);
+    }
+
     for (let idx = 0; idx < diag.items.length; idx++) {
       const item = diag.items[idx];
       const li = document.createElement("li");
@@ -682,21 +713,63 @@
         });
         li.appendChild(btn);
       } else if (item.accion === "descargar_qwen_bat") {
-        const filaBtns = document.createElement("div");
-        filaBtns.className = "header-actions";
         const btnInst = document.createElement("button");
+        btnInst.id = "btn-instalar-qwen";
         btnInst.type = "button";
-        btnInst.className = "btn btn-primary btn-sm diag-action";
-        btnInst.textContent = "Instalar Qwen3";
-        btnInst.addEventListener("click", () => iniciarInstalacionQwen(li));
-        const btnBat = document.createElement("button");
-        btnBat.type = "button";
-        btnBat.className = "btn btn-secondary btn-sm diag-action";
-        btnBat.textContent = "Guardar .bat";
-        btnBat.addEventListener("click", () => descargarInstaladorQwen());
-        filaBtns.appendChild(btnInst);
-        filaBtns.appendChild(btnBat);
-        li.appendChild(filaBtns);
+        btnInst.className = instalandoQwenActivo
+          ? "btn btn-danger btn-sm diag-action"
+          : "btn btn-primary btn-sm diag-action";
+        btnInst.textContent = instalandoQwenActivo ? "Cancelar instalación" : "Instalar Qwen3";
+        btnInst.addEventListener("click", () => {
+          if (instalandoQwenActivo) {
+            cancelarInstalacionQwen();
+          } else {
+            iniciarInstalacionQwen();
+          }
+        });
+        li.appendChild(btnInst);
+
+        const barraWrap = document.createElement("div");
+        barraWrap.id = "qwen-progreso-wrap";
+        barraWrap.className = instalandoQwenActivo ? "qwen-progress" : "qwen-progress hidden";
+        barraWrap.innerHTML =
+          '<div class="qwen-progress-top">' +
+          '<span id="qwen-progreso-texto" class="diag-msg">Preparando instalación...</span>' +
+          '<span id="qwen-progreso-pct" class="qwen-progress-pct">0%</span>' +
+          '</div>' +
+          '<div class="meter-track"><div id="qwen-progreso-fill" class="meter-fill"></div></div>';
+        li.appendChild(barraWrap);
+      } else if (item.accion === "desinstalar_qwen") {
+        const acciones = document.createElement("div");
+        acciones.className = "diag-actions-row";
+
+        const btnUpd = document.createElement("button");
+        btnUpd.type = "button";
+        const requiereUpd = Boolean(qwenActualizacion && qwenActualizacion.requiere_actualizacion);
+        btnUpd.className = requiereUpd
+          ? "btn btn-primary btn-sm"
+          : "btn btn-secondary btn-sm";
+        btnUpd.textContent = requiereUpd
+          ? "Actualizar Qwen3 (recomendado)"
+          : "Última versión";
+        btnUpd.disabled = !requiereUpd;
+        if (qwenActualizacion && qwenActualizacion.version_instalada) {
+          btnUpd.title = `${qwenActualizacion.paquete || "Qwen3"} v${qwenActualizacion.version_instalada}`;
+        }
+        btnUpd.addEventListener("click", () => {
+          btnUpd.disabled = true;
+          btnUpd.textContent = "Actualizando...";
+          actualizarQwen();
+        });
+        acciones.appendChild(btnUpd);
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-secondary btn-sm";
+        btn.textContent = "Desinstalar Qwen3";
+        btn.addEventListener("click", () => desinstalarQwen());
+        acciones.appendChild(btn);
+        li.appendChild(acciones);
 
         const barraWrap = document.createElement("div");
         barraWrap.id = "qwen-progreso-wrap";
@@ -705,13 +778,6 @@
           '<div class="meter-track"><div id="qwen-progreso-fill" class="meter-fill"></div></div>' +
           '<span id="qwen-progreso-texto" class="diag-msg"></span>';
         li.appendChild(barraWrap);
-      } else if (item.accion === "desinstalar_qwen") {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "btn btn-secondary btn-sm diag-action";
-        btn.textContent = "Desinstalar Qwen3";
-        btn.addEventListener("click", () => desinstalarQwen());
-        li.appendChild(btn);
       }
 
       listaDiag.appendChild(li);
@@ -743,26 +809,36 @@
     selectMicrofono.innerHTML = "";
     const optOff = document.createElement("option");
     optOff.value = "";
-    optOff.textContent = "Desactivado (solo texto)";
+    optOff.textContent = vbCableDisponibleActual
+      ? "Desactivado (solo texto)"
+      : "VB-Cable no instalado";
     selectMicrofono.appendChild(optOff);
 
-    for (const dev of microfonos || []) {
-      if (dev.es_vb_cable || dev.es_virtual) continue;
-      const opt = document.createElement("option");
-      opt.value = String(dev.indice);
-      opt.textContent = dev.es_predeterminado
-        ? `${dev.nombre} (Principal de Windows)`
-        : dev.nombre;
-      if (microfonoId !== null && microfonoId !== undefined && dev.indice === microfonoId) {
-        opt.selected = true;
+    if (vbCableDisponibleActual) {
+      for (const dev of microfonos || []) {
+        if (dev.es_vb_cable || dev.es_virtual) continue;
+        const opt = document.createElement("option");
+        opt.value = String(dev.indice);
+        opt.textContent = dev.es_predeterminado
+          ? `${dev.nombre} (Principal de Windows)`
+          : dev.nombre;
+        if (microfonoId !== null && microfonoId !== undefined && dev.indice === microfonoId) {
+          opt.selected = true;
+        }
+        selectMicrofono.appendChild(opt);
       }
-      selectMicrofono.appendChild(opt);
+      selectMicrofono.title = "";
+    } else {
+      selectMicrofono.title = "Instala VB-Cable (CABLE Input) para usar el puente de micrófono";
     }
 
+    const bloquearPorModo = vistaActual === "qwen" && !qwenDisponibleActual;
+    selectMicrofono.disabled = bloquearPorModo || !vbCableDisponibleActual;
+
     microSilenciadoActual = Boolean(silenciado);
-    const activo = microfonoId !== null && microfonoId !== undefined;
+    const activo = vbCableDisponibleActual && microfonoId !== null && microfonoId !== undefined;
     microActivoActual = activo;
-    btnSilenciarMicro.disabled = !activo || (vistaActual === "qwen" && !qwenDisponibleActual);
+    btnSilenciarMicro.disabled = !activo || bloquearPorModo;
     btnSilenciarMicro.textContent = microSilenciadoActual
       ? "Micro silenciado"
       : "Silenciar micro";
@@ -1000,41 +1076,98 @@
     }
   }
 
+  let instalandoQwenActivo = false;
+  let timerProgresoQwen = null;
+
+  function actualizarControlesInstalacionQwen(activo) {
+    instalandoQwenActivo = activo;
+    const btnInst = document.getElementById("btn-instalar-qwen");
+    const wrap = document.getElementById("qwen-progreso-wrap");
+    if (btnInst) {
+      btnInst.textContent = activo ? "Cancelar instalación" : "Instalar Qwen3";
+      btnInst.classList.toggle("btn-danger", activo);
+      btnInst.classList.toggle("btn-primary", !activo);
+    }
+    if (wrap) wrap.classList.toggle("hidden", !activo);
+  }
+
   async function iniciarInstalacionQwen() {
     try {
+      actualizarControlesInstalacionQwen(true);
       await api("/api/qwen/instalar", { method: "POST" });
       mostrarFeedback("Instalando Qwen3-TTS en .venv-qwen...");
       await sondearProgresoQwen();
+    } catch (err) {
+      actualizarControlesInstalacionQwen(false);
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function cancelarInstalacionQwen() {
+    const ok = await confirmarCambioMotor(
+      "¿Cancelar instalación de Qwen3?",
+      "Se detendrá la descarga en curso y se eliminarán de inmediato los archivos preinstalados en .venv-qwen.",
+      "Sí, cancelar",
+      true
+    );
+    if (!ok) return;
+    clearInterval(timerProgresoQwen);
+    timerProgresoQwen = null;
+    try {
+      await api("/api/qwen/cancelar-instalacion", { method: "POST" });
+      actualizarControlesInstalacionQwen(false);
+      await cargarEstado(false);
+      mostrarFeedback("Instalación cancelada y archivos eliminados.");
+      mostrarDiagFeedback("Instalación de Qwen3 cancelada y eliminada.");
     } catch (err) {
       mostrarFeedback(err.message, true);
     }
   }
 
   async function sondearProgresoQwen() {
-    const wrap = document.getElementById("qwen-progreso-wrap");
-    const fill = document.getElementById("qwen-progreso-fill");
-    const txt = document.getElementById("qwen-progreso-texto");
-    if (wrap) wrap.classList.remove("hidden");
+    clearInterval(timerProgresoQwen);
+    actualizarControlesInstalacionQwen(true);
 
-    const timer = setInterval(async () => {
+    timerProgresoQwen = setInterval(async () => {
       try {
         const p = await api("/api/qwen/progreso");
-        if (fill) fill.style.width = `${p.porcentaje || 0}%`;
+        const fill = document.getElementById("qwen-progreso-fill");
+        const txt = document.getElementById("qwen-progreso-texto");
+        const pctEl = document.getElementById("qwen-progreso-pct");
+        const pct = Math.max(0, Math.min(100, Number(p.porcentaje || 0)));
+        if (fill) fill.style.width = `${pct}%`;
+        if (pctEl) pctEl.textContent = `${pct}%`;
         if (txt) txt.textContent = p.error || p.mensaje || "Instalando...";
 
         if (!p.activo) {
-          clearInterval(timer);
+          clearInterval(timerProgresoQwen);
+          timerProgresoQwen = null;
+          actualizarControlesInstalacionQwen(false);
           if (p.error) {
             mostrarFeedback(p.error, true);
-          } else if (p.porcentaje === 100) {
-            mostrarFeedback("¡Qwen3-TTS instalado correctamente!");
+            mostrarDiagFeedback(p.error, true);
+          } else if (pct === 100) {
+            mostrarFeedback(p.mensaje || "¡Qwen3-TTS listo!");
+            mostrarDiagFeedback(p.mensaje || "¡Qwen3-TTS listo!");
             await cargarEstado(false);
           }
         }
       } catch {
-        clearInterval(timer);
+        clearInterval(timerProgresoQwen);
+        timerProgresoQwen = null;
+        actualizarControlesInstalacionQwen(false);
       }
-    }, 1500);
+    }, 800);
+  }
+
+  async function actualizarQwen() {
+    try {
+      await api("/api/qwen/actualizar", { method: "POST" });
+      mostrarFeedback("Actualizando Qwen3-TTS en .venv-qwen...");
+      await sondearProgresoQwen();
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
   }
 
   async function desinstalarQwen() {
@@ -1115,8 +1248,70 @@
     }
   }
 
+  let qwenActualizacion = null;
+  let vbCableDisponibleActual = true;
+  let actualizacionRemotaInfo = null;
+  let ultimoDiagnostico = [];
+  let urlActualizacionRemota = "";
+
+  async function abrirDescargaConFeedback(btn) {
+    const textoOrig = btn ? btn.textContent : "Descargar";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Abriendo...";
+    }
+    mostrarFeedback("Abriendo descarga en tu navegador...");
+    mostrarDiagFeedback("Abriendo página de descarga en GitHub...");
+    try {
+      await api("/api/sistema/abrir-descarga", {
+        method: "POST",
+        body: JSON.stringify({ url: urlActualizacionRemota }),
+      });
+      if (btn) btn.textContent = "Abierto en navegador";
+    } catch (err) {
+      mostrarFeedback(err.message || "No se pudo abrir la descarga.", true);
+      if (btn) btn.textContent = textoOrig;
+    } finally {
+      setTimeout(() => {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = textoOrig;
+        }
+      }, 2200);
+    }
+  }
+
+  async function comprobarActualizaciones() {
+    try {
+      const info = await api("/api/sistema/actualizacion");
+      actualizacionRemotaInfo = info || null;
+      if (info && info.qwen_actualizacion) {
+        qwenActualizacion = info.qwen_actualizacion;
+      }
+      if (info && info.hay_actualizacion && bannerActualizacion) {
+        urlActualizacionRemota = info.url || "";
+        if (textoActualizacion) {
+          textoActualizacion.textContent =
+            `Nueva versión ${info.version_remota} disponible en GitHub (tienes v${info.version_actual}).`;
+        }
+        bannerActualizacion.classList.remove("hidden");
+        if (ultimoDiagnostico && ultimoDiagnostico.items) {
+          renderDiagnostico(ultimoDiagnostico);
+        }
+      }
+    } catch {
+      // Silencioso si no hay conexión a internet.
+    }
+  }
+
   async function cargarEstado(revisarTts = false) {
     const data = await api(`/api/estado?revisar_tts=${revisarTts}`);
+    if (cfgVersion && data.version) {
+      cfgVersion.textContent = `v${data.version}`;
+    }
+    if (data.qwen_actualizacion) {
+      qwenActualizacion = data.qwen_actualizacion;
+    }
     maxCaracteres = data.config.max_text_length;
     textoInput.maxLength = maxCaracteres;
     actualizarContador();
@@ -1134,6 +1329,7 @@
       actualizarColaBadge(data.cola.pendientes || 0);
     }
 
+    vbCableDisponibleActual = Boolean((data.dispositivos || []).some((d) => d.es_vb_cable));
     renderMonitor(data.dispositivos, data.config.monitor_id);
     renderMicrofono(
       data.microfonos,
@@ -1142,7 +1338,8 @@
     );
     renderQwen(data.config, data.qwen);
     renderVramPanel(data.qwen, data.config);
-    renderDiagnostico(data.diagnostico);
+    ultimoDiagnostico = data.diagnostico || [];
+    renderDiagnostico(ultimoDiagnostico);
     renderHistorial(data.historial);
     if (selectVoz.options.length === 0) {
       await cargarVoces(data.config.voz);
@@ -1804,5 +2001,16 @@
     }
   });
 
-  cargarEstado(true).catch((err) => mostrarFeedback(err.message, true));
+  if (btnDescargarUpdate) {
+    btnDescargarUpdate.addEventListener("click", () => abrirDescargaConFeedback(btnDescargarUpdate));
+  }
+  if (btnCerrarUpdate && bannerActualizacion) {
+    btnCerrarUpdate.addEventListener("click", () => {
+      bannerActualizacion.classList.add("hidden");
+    });
+  }
+
+  cargarEstado(true)
+    .then(() => comprobarActualizaciones())
+    .catch((err) => mostrarFeedback(err.message, true));
 })();
