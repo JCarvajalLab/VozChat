@@ -17,18 +17,20 @@ VozChat envía tu voz generada hacia un cable virtual llamado **CABLE Input**, y
 
 ---
 
-## 2. Abrir VozChat
+## 2. Instalar y abrir VozChat
 
-### Opción A — Ejecutable portable (`VozChat.exe`)
+### Opción A — Instalador Windows (`VozChat-Setup.exe`, recomendado)
+1. Descarga **`VozChat-Setup.exe`** desde [GitHub Releases](https://github.com/JCarvajalLab/VozChat/releases/latest) y ejecútalo.
+2. El asistente instalará VozChat en `C:\VozChat\` (puedes cambiar la carpeta si prefieres) y creará acceso directo en el Escritorio.
+3. Si tienes GPU NVIDIA y quieres clonación de voz, puedes marcar la casilla opcional de **Qwen3-TTS** al instalar (o hacerlo después desde la app).
+4. Cuando salga una versión nueva, basta con ejecutar el nuevo `VozChat-Setup.exe`: detectará tu instalación previa, actualizará en **2 clics** conservando tus `voces/` y volverá a abrir VozChat.
+
+### Opción B — Ejecutable portable (`VozChat.exe`)
 1. Coloca `VozChat.exe` dentro de una carpeta propia (por ejemplo `C:\VozChat\`).
-2. Haz doble clic en **`VozChat.exe`** (o en **`iniciar.bat`**).
-3. Al abrirse, entra a la pestaña **Estado** en la barra superior para confirmar que todo esté en verde:
-   - **VB-Cable instalado:** detectado `CABLE Input`.
-   - **Salida configurada:** saliendo por `CABLE Input`.
-   - **Motor de voz:** Edge TTS respondiendo.
-4. Pulsa **Probar sonido** y verifica que la barra **Nivel de prueba** se mueva.
+2. Haz doble clic en **`VozChat.exe`**.
+3. Entra a la pestaña **Estado** en la barra superior para confirmar que todo esté en verde (**VB-Cable instalado**, **Salida configurada**, **Motor de voz**) y pulsa **Probar sonido**.
 
-### Opción B — Desde código fuente (desarrolladores)
+### Opción C — Desde código fuente (desarrolladores)
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\pip.exe install -r requirements.txt
@@ -45,19 +47,19 @@ python -m venv .venv
 4. Escribe una frase en VozChat y presiona **Enter**: tus amigos la escucharán en el canal de voz.
 
 > [!TIP]
-> Para volver a hablar con tu micrófono físico en Discord, simplemente cambia el **Dispositivo de entrada** de vuelta a tu micrófono normal.
+> También puedes activar **Mi micrófono (mezcla hacia VB-Cable)** dentro de VozChat para hablar con tu voz real y usar TTS/Qwen3 por el mismo canal sin tener que cambiar el micrófono en Discord.
 
 ---
 
-## 4. Agregar voces y soporte RVC opcional
+## 4. Clonación de voz con Qwen3-TTS (opcional) y carpetas locales
 
-Todo lo que agregues se guarda **dentro de la misma carpeta** donde está `VozChat.exe`:
+Todo lo que agregues se guarda **dentro de la misma carpeta** donde está instalado VozChat:
 
-| Carpeta / Archivo | Qué contiene | Cómo eliminar |
+| Carpeta | Qué contiene | Cómo eliminar |
 |---|---|---|
-| `voces/` | Tus modelos `.pth`, `.index` (RVC) o `.onnx` (Piper offline) | Borra el archivo o la carpeta |
-| `cache/` | Frases rápidas y audio en caché | Borra la carpeta `cache/` |
-| `.venv-rvc/` | Entorno opcional de RVC (~4.5 GB si decides instalarlo) | Borra la carpeta `.venv-rvc/` |
+| `voces/` | Tus clips `.wav` / `.mp3` (3–15 s) + `.txt` opcional para Qwen3, o `.onnx` (Piper offline) | Borra el archivo o la carpeta |
+| `cache/` | Audios en caché y frases rápidas | Pulsa **Limpiar caché** en `⚙️ Configuración` |
+| `.venv-qwen/` | Entorno aislado opcional de Qwen3-TTS (~4–5 GB) | Pulsa **Desinstalar Qwen3** en **Estado** (o usa el desinstalador de Windows) |
 
-- **Para agregar una voz:** pulsa **`+ Agregar`** junto a *Voz personalizada (RVC)* y selecciona tus archivos `.pth` / `.index` / `.onnx`.
-- **Para activar la conversión RVC (opcional, recomendado GPU NVIDIA):** ejecuta **`instalar_rvc.bat`** dentro de la carpeta de VozChat. Si alguna vez quieres quitar RVC, basta con borrar la carpeta `.venv-rvc/`.
+- **Para activar Qwen3-TTS desde la app:** entra a la pestaña **Estado** y pulsa **Instalar Qwen3** (verás la barra de progreso y podrás cancelar en cualquier momento).
+- **Para agregar una voz:** guarda un clip limpio de 3–15 s en `voces/` (puedes abrir la carpeta desde el botón **Abrir** en la pestaña **Qwen3**) y pulsa el botón recargar.
