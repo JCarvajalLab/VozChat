@@ -104,3 +104,43 @@ def test_endpoint_actualizacion_y_abrir_descarga(tmp_path: Path, monkeypatch):
     )
     assert resp_open.status_code == 200
     assert abiertos == [actualizaciones.GITHUB_RELEASES_WEB]
+
+
+def test_qwen_disponible_ignora_entorno_parcial_y_cancelar_limpia(tmp_path: Path, monkeypatch):
+    from vozchat.tts import qwen
+
+    qwen_dir = tmp_path / ".venv-qwen"
+    (qwen_dir / "Scripts").mkdir(parents=True)
+    (qwen_dir / "Scripts" / "python.exe").write_text("", encoding="utf-8")
+    monkeypatch.setattr(qwen, "carpeta_qwen", lambda: qwen_dir)
+
+    # Solo python.exe sin paquetes instalados -> NO disponible
+    assert qwen.qwen_disponible() is False
+
+    # Con paquete instalado pero con marcador .instalando -> NO disponible
+    pkg = qwen_dir / "Lib" / "site-packages" / "faster_qwen3_tts"
+    pkg.mkdir(parents=True)
+    marcador = qwen_dir / ".instalando"
+    marcador.write_text("1", encoding="utf-8")
+    assert qwen.qwen_disponible() is False
+
+    # Sin marcador y con paquete -> disponible
+    marcador.unlink()
+    assert qwen.qwen_disponible() is True
+
+    # Cancelar instalación elimina .venv-qwen y reinicia progreso
+    monkeypatch.setenv("VOZCHAT_CACHE", "0")
+    estado = EstadoServidor(
+        config=Configuracion(),
+        token="tok-cancel",
+        salida_id=1,
+        cache_dir=tmp_path / "cache",
+        voces_dir=tmp_path / "voces",
+        qwen_dir=qwen_dir,
+    )
+    app = crear_app(estado=estado)
+    client = TestClient(app)
+    resp = client.post("/api/qwen/cancelar-instalacion", headers={"X-VozChat-Token": "tok-cancel"})
+    assert resp.status_code == 200
+    assert resp.json()["progreso"]["activo"] is False
+    assert not qwen_dir.exists()

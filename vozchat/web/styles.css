@@ -1072,9 +1072,10 @@ textarea:disabled {
 .diag-item-wide {
   grid-column: 1 / -1;
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 10px 16px;
   border-bottom: none;
   padding-top: 10px;
 }
@@ -1111,10 +1112,32 @@ textarea:disabled {
 }
 
 .qwen-progress {
+  flex: 1 0 100%;
+  width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-top: 4px;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.qwen-progress-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.qwen-progress-pct {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.qwen-progress .meter-track {
+  width: 100%;
+  height: 8px;
 }
 
 .vram-panel {

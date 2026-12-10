@@ -716,14 +716,25 @@
         const filaBtns = document.createElement("div");
         filaBtns.className = "header-actions";
         const btnInst = document.createElement("button");
+        btnInst.id = "btn-instalar-qwen";
         btnInst.type = "button";
-        btnInst.className = "btn btn-primary btn-sm diag-action";
-        btnInst.textContent = "Instalar Qwen3";
-        btnInst.addEventListener("click", () => iniciarInstalacionQwen(li));
+        btnInst.className = instalandoQwenActivo
+          ? "btn btn-danger btn-sm diag-action"
+          : "btn btn-primary btn-sm diag-action";
+        btnInst.textContent = instalandoQwenActivo ? "Cancelar instalación" : "Instalar Qwen3";
+        btnInst.addEventListener("click", () => {
+          if (instalandoQwenActivo) {
+            cancelarInstalacionQwen();
+          } else {
+            iniciarInstalacionQwen();
+          }
+        });
         const btnBat = document.createElement("button");
+        btnBat.id = "btn-guardar-qwen-bat";
         btnBat.type = "button";
         btnBat.className = "btn btn-secondary btn-sm diag-action";
         btnBat.textContent = "Guardar .bat";
+        btnBat.disabled = instalandoQwenActivo;
         btnBat.addEventListener("click", () => descargarInstaladorQwen());
         filaBtns.appendChild(btnInst);
         filaBtns.appendChild(btnBat);
@@ -731,10 +742,13 @@
 
         const barraWrap = document.createElement("div");
         barraWrap.id = "qwen-progreso-wrap";
-        barraWrap.className = "qwen-progress hidden";
+        barraWrap.className = instalandoQwenActivo ? "qwen-progress" : "qwen-progress hidden";
         barraWrap.innerHTML =
-          '<div class="meter-track"><div id="qwen-progreso-fill" class="meter-fill"></div></div>' +
-          '<span id="qwen-progreso-texto" class="diag-msg"></span>';
+          '<div class="qwen-progress-top">' +
+          '<span id="qwen-progreso-texto" class="diag-msg">Preparando instalación...</span>' +
+          '<span id="qwen-progreso-pct" class="qwen-progress-pct">0%</span>' +
+          '</div>' +
+          '<div class="meter-track"><div id="qwen-progreso-fill" class="meter-fill"></div></div>';
         li.appendChild(barraWrap);
       } else if (item.accion === "desinstalar_qwen") {
         const acciones = document.createElement("div");
@@ -1063,41 +1077,90 @@
     }
   }
 
+  let instalandoQwenActivo = false;
+  let timerProgresoQwen = null;
+
+  function actualizarControlesInstalacionQwen(activo) {
+    instalandoQwenActivo = activo;
+    const btnInst = document.getElementById("btn-instalar-qwen");
+    const btnBat = document.getElementById("btn-guardar-qwen-bat");
+    const wrap = document.getElementById("qwen-progreso-wrap");
+    if (btnInst) {
+      btnInst.textContent = activo ? "Cancelar instalación" : "Instalar Qwen3";
+      btnInst.classList.toggle("btn-danger", activo);
+      btnInst.classList.toggle("btn-primary", !activo);
+    }
+    if (btnBat) btnBat.disabled = activo;
+    if (wrap) wrap.classList.toggle("hidden", !activo);
+  }
+
   async function iniciarInstalacionQwen() {
     try {
+      actualizarControlesInstalacionQwen(true);
       await api("/api/qwen/instalar", { method: "POST" });
       mostrarFeedback("Instalando Qwen3-TTS en .venv-qwen...");
       await sondearProgresoQwen();
+    } catch (err) {
+      actualizarControlesInstalacionQwen(false);
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function cancelarInstalacionQwen() {
+    const ok = await confirmarCambioMotor(
+      "¿Cancelar instalación de Qwen3?",
+      "Se detendrá la descarga en curso y se eliminarán de inmediato los archivos preinstalados en .venv-qwen.",
+      "Sí, cancelar",
+      true
+    );
+    if (!ok) return;
+    clearInterval(timerProgresoQwen);
+    timerProgresoQwen = null;
+    try {
+      await api("/api/qwen/cancelar-instalacion", { method: "POST" });
+      actualizarControlesInstalacionQwen(false);
+      await cargarEstado(false);
+      mostrarFeedback("Instalación cancelada y archivos eliminados.");
+      mostrarDiagFeedback("Instalación de Qwen3 cancelada y eliminada.");
     } catch (err) {
       mostrarFeedback(err.message, true);
     }
   }
 
   async function sondearProgresoQwen() {
-    const wrap = document.getElementById("qwen-progreso-wrap");
-    const fill = document.getElementById("qwen-progreso-fill");
-    const txt = document.getElementById("qwen-progreso-texto");
-    if (wrap) wrap.classList.remove("hidden");
+    clearInterval(timerProgresoQwen);
+    actualizarControlesInstalacionQwen(true);
 
-    const timer = setInterval(async () => {
+    timerProgresoQwen = setInterval(async () => {
       try {
         const p = await api("/api/qwen/progreso");
-        if (fill) fill.style.width = `${p.porcentaje || 0}%`;
+        const fill = document.getElementById("qwen-progreso-fill");
+        const txt = document.getElementById("qwen-progreso-texto");
+        const pctEl = document.getElementById("qwen-progreso-pct");
+        const pct = Math.max(0, Math.min(100, Number(p.porcentaje || 0)));
+        if (fill) fill.style.width = `${pct}%`;
+        if (pctEl) pctEl.textContent = `${pct}%`;
         if (txt) txt.textContent = p.error || p.mensaje || "Instalando...";
 
         if (!p.activo) {
-          clearInterval(timer);
+          clearInterval(timerProgresoQwen);
+          timerProgresoQwen = null;
+          actualizarControlesInstalacionQwen(false);
           if (p.error) {
             mostrarFeedback(p.error, true);
-          } else if (p.porcentaje === 100) {
+            mostrarDiagFeedback(p.error, true);
+          } else if (pct === 100) {
             mostrarFeedback(p.mensaje || "¡Qwen3-TTS listo!");
+            mostrarDiagFeedback(p.mensaje || "¡Qwen3-TTS listo!");
             await cargarEstado(false);
           }
         }
       } catch {
-        clearInterval(timer);
+        clearInterval(timerProgresoQwen);
+        timerProgresoQwen = null;
+        actualizarControlesInstalacionQwen(false);
       }
-    }, 1500);
+    }, 800);
   }
 
   async function actualizarQwen() {

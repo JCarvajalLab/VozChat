@@ -131,6 +131,8 @@ class EstadoServidor:
             "error": None,
         }
     )
+    qwen_install_proc: subprocess.Popen[bytes] | None = field(default=None, repr=False)
+    qwen_install_cancelada: threading.Event = field(default_factory=threading.Event, repr=False)
     historial: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=30))
     voces_cache: list[dict[str, str]] | None = None
     actualizacion_cache: dict[str, object] | None = None
@@ -1005,6 +1007,70 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         }
         return {"ok": True}
 
+    def _ejecutar_paso_qwen(
+        cmd: list[str],
+        pct_inicio: int,
+        pct_fin: int,
+        msg: str,
+        duracion_est_s: float = 15.0,
+    ) -> None:
+        if estado_actual.qwen_install_cancelada.is_set():
+            raise InterruptedError("Instalación cancelada por el usuario.")
+        estado_actual.qwen_progreso = {
+            "activo": True,
+            "porcentaje": pct_inicio,
+            "mensaje": msg,
+            "error": None,
+        }
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=_SUBPROCESS_FLAGS,
+        )
+        estado_actual.qwen_install_proc = proc
+        t0 = time.monotonic()
+        try:
+            while proc.poll() is None:
+                if estado_actual.qwen_install_cancelada.is_set():
+                    _matar_arbol_proceso(proc)
+                    raise InterruptedError("Instalación cancelada por el usuario.")
+                transcurrido = time.monotonic() - t0
+                avance = 1.0 - (2.718281828 ** (-transcurrido / max(2.0, duracion_est_s)))
+                pct = min(pct_fin - 1, pct_inicio + int((pct_fin - pct_inicio) * avance))
+                estado_actual.qwen_progreso = {
+                    "activo": True,
+                    "porcentaje": pct,
+                    "mensaje": msg,
+                    "error": None,
+                }
+                time.sleep(0.35)
+            if estado_actual.qwen_install_cancelada.is_set():
+                raise InterruptedError("Instalación cancelada por el usuario.")
+            if proc.returncode != 0:
+                raise subprocess.CalledProcessError(proc.returncode, cmd)
+        finally:
+            if estado_actual.qwen_install_proc is proc:
+                estado_actual.qwen_install_proc = None
+
+    def _matar_arbol_proceso(proc: subprocess.Popen[bytes] | None) -> None:
+        if proc is None:
+            return
+        try:
+            if sys.platform == "win32":
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                    creationflags=_SUBPROCESS_FLAGS,
+                )
+            else:
+                proc.kill()
+            proc.wait(timeout=3)
+        except Exception:  # noqa: BLE001
+            pass
+
     def _instalar_qwen_worker() -> None:
         qwen_dir = estado_actual.qwen_dir
         python_sys = sys.executable if not getattr(sys, "frozen", False) else shutil.which("python")
@@ -1017,33 +1083,30 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             }
             return
 
-        def _set(pct: int, msg: str) -> None:
-            estado_actual.qwen_progreso = {
-                "activo": True,
-                "porcentaje": pct,
-                "mensaje": msg,
-                "error": None,
-            }
-
+        marcador = qwen_dir / ".instalando"
         try:
-            _set(10, "Creando entorno aislado .venv-qwen...")
-            subprocess.run(
+            qwen_dir.mkdir(parents=True, exist_ok=True)
+            marcador.write_text("1", encoding="utf-8")
+
+            _ejecutar_paso_qwen(
                 [python_sys, "-m", "venv", str(qwen_dir)],
-                check=True,
-                creationflags=_SUBPROCESS_FLAGS,
+                5,
+                20,
+                "Creando entorno aislado .venv-qwen...",
+                duracion_est_s=6.0,
             )
             py_qwen = str(qwen_dir / "Scripts" / "python.exe")
             pip_qwen = str(qwen_dir / "Scripts" / "pip.exe")
 
-            _set(20, "Actualizando pip en .venv-qwen...")
-            subprocess.run(
+            _ejecutar_paso_qwen(
                 [py_qwen, "-m", "pip", "install", "--upgrade", "pip", "-q"],
-                check=True,
-                creationflags=_SUBPROCESS_FLAGS,
+                20,
+                32,
+                "Actualizando pip en .venv-qwen...",
+                duracion_est_s=8.0,
             )
 
-            _set(35, "Descargando PyTorch CUDA 12.4 (~2.5 GB)...")
-            subprocess.run(
+            _ejecutar_paso_qwen(
                 [
                     pip_qwen,
                     "install",
@@ -1052,44 +1115,66 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                     "--extra-index-url",
                     "https://download.pytorch.org/whl/cu124",
                 ],
-                check=True,
-                creationflags=_SUBPROCESS_FLAGS,
+                32,
+                75,
+                "Descargando PyTorch CUDA 12.4 (~2.5 GB)...",
+                duracion_est_s=75.0,
             )
 
             gpu_info = detectar_gpu_vram()
             if gpu_info.get("recomendacion") == "faster":
-                _set(70, "Instalando faster-qwen3-tts (CUDA Graphs)...")
-                subprocess.run(
+                _ejecutar_paso_qwen(
                     [pip_qwen, "install", "faster-qwen3-tts", "transformers==5.15.1", "soundfile"],
-                    check=True,
-                    creationflags=_SUBPROCESS_FLAGS,
+                    75,
+                    99,
+                    "Instalando faster-qwen3-tts (CUDA Graphs)...",
+                    duracion_est_s=25.0,
                 )
             else:
-                _set(70, "Instalando qwen-tts estándar y soundfile...")
-                subprocess.run(
+                _ejecutar_paso_qwen(
                     [pip_qwen, "install", "-U", "qwen-tts", "soundfile"],
-                    check=True,
-                    creationflags=_SUBPROCESS_FLAGS,
+                    75,
+                    99,
+                    "Instalando qwen-tts estándar y soundfile...",
+                    duracion_est_s=25.0,
                 )
 
+            if marcador.exists():
+                marcador.unlink()
             estado_actual.qwen_progreso = {
                 "activo": False,
                 "porcentaje": 100,
                 "mensaje": "Qwen3-TTS instalado correctamente.",
                 "error": None,
             }
+        except InterruptedError:
+            shutil.rmtree(qwen_dir, ignore_errors=True)
+            estado_actual.qwen_progreso = {
+                "activo": False,
+                "porcentaje": 0,
+                "mensaje": "Instalación cancelada y archivos eliminados.",
+                "error": None,
+            }
         except Exception as exc:  # noqa: BLE001
+            shutil.rmtree(qwen_dir, ignore_errors=True)
             estado_actual.qwen_progreso = {
                 "activo": False,
                 "porcentaje": 0,
                 "mensaje": "",
                 "error": f"Error al instalar Qwen3-TTS: {exc}",
             }
+        finally:
+            if marcador.exists():
+                try:
+                    marcador.unlink()
+                except OSError:
+                    pass
 
     @app.post("/api/qwen/instalar", dependencies=[Depends(verificar_token)])
     async def api_instalar_qwen() -> dict[str, object]:
         if estado_actual.qwen_progreso.get("activo"):
             return {"ok": True, "progreso": estado_actual.qwen_progreso}
+        estado_actual.qwen_install_cancelada.clear()
         estado_actual.qwen_progreso = {
             "activo": True,
             "porcentaje": 5,
@@ -1097,6 +1182,21 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             "error": None,
         }
         threading.Thread(target=_instalar_qwen_worker, daemon=True).start()
+        return {"ok": True, "progreso": estado_actual.qwen_progreso}
+
+    @app.post("/api/qwen/cancelar-instalacion", dependencies=[Depends(verificar_token)])
+    async def api_cancelar_instalacion_qwen() -> dict[str, object]:
+        estado_actual.qwen_install_cancelada.set()
+        _matar_arbol_proceso(estado_actual.qwen_install_proc)
+        estado_actual.qwen_install_proc = None
+        if estado_actual.qwen_dir.exists():
+            shutil.rmtree(estado_actual.qwen_dir, ignore_errors=True)
+        estado_actual.qwen_progreso = {
+            "activo": False,
+            "porcentaje": 0,
+            "mensaje": "Instalación cancelada y archivos eliminados.",
+            "error": None,
+        }
         return {"ok": True, "progreso": estado_actual.qwen_progreso}
 
     @app.get("/api/qwen/progreso", dependencies=[Depends(verificar_token)])

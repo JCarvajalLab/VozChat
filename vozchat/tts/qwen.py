@@ -47,10 +47,16 @@ def _leer_wav_float32(ruta: Path) -> AudioGenerado:
 
 
 def _worker_python() -> Path | None:
-    candidato = carpeta_qwen() / "Scripts" / "python.exe"
-    if candidato.exists():
-        return candidato
-    return None
+    qwen_dir = carpeta_qwen()
+    if (qwen_dir / ".instalando").exists():
+        return None
+    candidato = qwen_dir / "Scripts" / "python.exe"
+    if not candidato.exists():
+        return None
+    site = qwen_dir / "Lib" / "site-packages"
+    if not ((site / "faster_qwen3_tts").exists() or (site / "qwen_tts").exists()):
+        return None
+    return candidato
 
 
 def qwen_disponible() -> bool:
