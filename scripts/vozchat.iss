@@ -57,6 +57,51 @@ Type: filesandordirs; Name: "{app}\.venv-qwen"
 Type: filesandordirs; Name: "{app}\.tools"
 
 [Code]
+var
+  EsActualizacion: Boolean;
+  VersionPrevia: String;
+  RutaPrevia: String;
+
+function DetectarInstalacionPrevia: Boolean;
+var
+  Clave: String;
+begin
+  Clave := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7E8E6E41-4A1E-4D62-9F93-7B2C1B92A130}_is1';
+  Result := RegQueryStringValue(HKCU, Clave, 'InstallLocation', RutaPrevia)
+         or RegQueryStringValue(HKLM, Clave, 'InstallLocation', RutaPrevia);
+  if Result then
+  begin
+    if not RegQueryStringValue(HKCU, Clave, 'DisplayVersion', VersionPrevia) then
+      RegQueryStringValue(HKLM, Clave, 'DisplayVersion', VersionPrevia);
+    if VersionPrevia = '' then
+      VersionPrevia := 'anterior';
+  end;
+end;
+
+procedure InitializeWizard;
+begin
+  EsActualizacion := DetectarInstalacionPrevia;
+  if EsActualizacion then
+  begin
+    WizardForm.WelcomeLabel1.Caption := 'Actualizar {#MyAppName} a la versión {#MyAppVersion}';
+    WizardForm.WelcomeLabel2.Caption :=
+      'Se detectó una instalación existente de {#MyAppName} (' + VersionPrevia + ') en:' + #13#10 +
+      RutaPrevia + #13#10 + #13#10 +
+      'Al continuar se actualizará la aplicación conservando tus voces, caché y Qwen3-TTS.' + #13#10 + #13#10 +
+      'Haz clic en Siguiente para continuar.';
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if EsActualizacion and (CurPageID = wpReady) then
+  begin
+    WizardForm.ReadyLabel.Caption :=
+      'El asistente está listo para actualizar {#MyAppName} en tu equipo conservando tus voces.';
+    WizardForm.NextButton.Caption := 'Actualizar';
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   VocesDir: String;
