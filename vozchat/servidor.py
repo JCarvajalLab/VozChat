@@ -25,6 +25,13 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from vozchat import __version__
+from vozchat.actualizaciones import (
+    GITHUB_RELEASES_WEB,
+    consultar_actualizacion_github,
+    es_url_release_valida,
+    estado_version_qwen,
+)
 from vozchat.audio.dispositivos import (
     buscar_vb_cable,
     listar_dispositivos_entrada,
@@ -126,6 +133,7 @@ class EstadoServidor:
     )
     historial: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=30))
     voces_cache: list[dict[str, str]] | None = None
+    actualizacion_cache: dict[str, object] | None = None
     frases_rapidas: list[str] = field(init=False)
     limitador: LimitadorTasa = field(init=False)
     cache: CacheAudio = field(init=False)
@@ -224,7 +232,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             return HTMLResponse("<h1>VozChat</h1><p>Interfaz web no encontrada.</p>")
         html = index_path.read_text(encoding="utf-8")
         html = html.replace("__VOZCHAT_TOKEN__", estado_actual.token)
-        return HTMLResponse(html)
+        return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/estado", dependencies=[Depends(verificar_token)])
     async def obtener_estado(revisar_tts: bool = False) -> dict[str, object]:
@@ -285,6 +293,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         )
 
         return {
+            "version": __version__,
+            "qwen_actualizacion": estado_version_qwen(estado_actual.qwen_dir),
             "config": {
                 "voz": estado_actual.voz,
                 "velocidad": estado_actual.velocidad,
@@ -1092,6 +1102,100 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     @app.get("/api/qwen/progreso", dependencies=[Depends(verificar_token)])
     async def api_progreso_qwen() -> dict[str, object]:
         return dict(estado_actual.qwen_progreso)
+
+    def _actualizar_qwen_worker() -> None:
+        qwen_dir = estado_actual.qwen_dir
+        pip_qwen = qwen_dir / "Scripts" / "pip.exe"
+        if not pip_qwen.exists():
+            estado_actual.qwen_progreso = {
+                "activo": False,
+                "porcentaje": 0,
+                "mensaje": "",
+                "error": "No existe .venv-qwen instalado para actualizar.",
+            }
+            return
+
+        def _set(pct: int, msg: str) -> None:
+            estado_actual.qwen_progreso = {
+                "activo": True,
+                "porcentaje": pct,
+                "mensaje": msg,
+                "error": None,
+            }
+
+        try:
+            detener_worker_qwen()
+            gpu_info = detectar_gpu_vram()
+            if gpu_info.get("recomendacion") == "faster":
+                _set(40, "Actualizando faster-qwen3-tts en .venv-qwen...")
+                subprocess.run(
+                    [
+                        str(pip_qwen),
+                        "install",
+                        "-U",
+                        "faster-qwen3-tts",
+                        "transformers==5.15.1",
+                        "soundfile",
+                    ],
+                    check=True,
+                    creationflags=_SUBPROCESS_FLAGS,
+                )
+            else:
+                _set(40, "Actualizando qwen-tts en .venv-qwen...")
+                subprocess.run(
+                    [str(pip_qwen), "install", "-U", "qwen-tts", "soundfile"],
+                    check=True,
+                    creationflags=_SUBPROCESS_FLAGS,
+                )
+            estado_actual.qwen_progreso = {
+                "activo": False,
+                "porcentaje": 100,
+                "mensaje": "Qwen3-TTS actualizado correctamente.",
+                "error": None,
+            }
+        except Exception as exc:  # noqa: BLE001
+            estado_actual.qwen_progreso = {
+                "activo": False,
+                "porcentaje": 0,
+                "mensaje": "",
+                "error": f"Error al actualizar Qwen3-TTS: {exc}",
+            }
+
+    @app.post("/api/qwen/actualizar", dependencies=[Depends(verificar_token)])
+    async def api_actualizar_qwen() -> dict[str, object]:
+        if estado_actual.qwen_progreso.get("activo"):
+            return {"ok": True, "progreso": estado_actual.qwen_progreso}
+        estado_actual.qwen_progreso = {
+            "activo": True,
+            "porcentaje": 10,
+            "mensaje": "Iniciando actualización de Qwen3-TTS...",
+            "error": None,
+        }
+        threading.Thread(target=_actualizar_qwen_worker, daemon=True).start()
+        return {"ok": True, "progreso": estado_actual.qwen_progreso}
+
+    @app.get("/api/sistema/actualizacion", dependencies=[Depends(verificar_token)])
+    async def api_sistema_actualizacion(forzar: bool = False) -> dict[str, object]:
+        if estado_actual.actualizacion_cache is None or forzar:
+            estado_actual.actualizacion_cache = await to_thread.run_sync(
+                consultar_actualizacion_github, __version__
+            )
+        return {
+            **estado_actual.actualizacion_cache,
+            "qwen_actualizacion": estado_version_qwen(estado_actual.qwen_dir),
+        }
+
+    @app.post("/api/sistema/abrir-descarga", dependencies=[Depends(verificar_token)])
+    async def api_abrir_descarga(body: dict[str, str] | None = None) -> dict[str, object]:
+        url = (body or {}).get("url") or (
+            str(estado_actual.actualizacion_cache.get("url") or "")
+            if estado_actual.actualizacion_cache
+            else ""
+        )
+        if not es_url_release_valida(url):
+            url = GITHUB_RELEASES_WEB
+        webbrowser.open(url)
+        return {"ok": True, "url": url}
 
     @app.post("/api/sistema/abrir-vbcable", dependencies=[Depends(verificar_token)])
     async def api_abrir_vbcable() -> dict[str, object]:

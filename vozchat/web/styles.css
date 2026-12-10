@@ -1492,6 +1492,39 @@ textarea:disabled {
   font-size: 0.78rem;
 }
 
+.update-banner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(129, 140, 248, 0.4);
+  color: #e0e7ff;
+  font-size: 0.84rem;
+}
+
+.modal-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.cfg-version {
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.diag-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 .btn-danger {
   background: rgba(248, 113, 113, 0.16);
   color: #fecaca;
