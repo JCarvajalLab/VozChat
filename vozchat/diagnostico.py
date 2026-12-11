@@ -9,6 +9,7 @@ from vozchat.audio.dispositivos import (
     buscar_vb_cable,
     listar_dispositivos_salida,
 )
+from vozchat.tts.qwen import formatear_mensaje_gpu
 
 URL_DESCARGA_VBCABLE = "https://vb-audio.com/Cable/"
 
@@ -34,8 +35,13 @@ def ejecutar_diagnostico(
     qwen_info: dict[str, object] | None = None,
     microfono_nombre: str | None = None,
     microfono_silenciado: bool = False,
+    idioma: str = "es",
 ) -> dict[str, object]:
     """Evalúa el estado de VB-Cable, salida, motor de voz y monitoreo."""
+    en = idioma == "en"
+    def tx(es_txt: str, en_txt: str) -> str:
+        return en_txt if en else es_txt
+
     lista = listar_dispositivos_salida() if dispositivos is None else dispositivos
     cable = buscar_vb_cable(lista)
     por_id = {dev.indice: dev for dev in lista}
@@ -46,18 +52,21 @@ def ejecutar_diagnostico(
         items.append(
             ItemDiagnostico(
                 id="vb_cable",
-                titulo="VB-Cable instalado",
+                titulo=tx("VB-Cable instalado", "VB-Cable installed"),
                 estado="verde",
-                mensaje=f"Detectado: {cable.nombre}",
+                mensaje=tx(f"Detectado: {cable.nombre}", f"Detected: {cable.nombre}"),
             )
         )
     else:
         items.append(
             ItemDiagnostico(
                 id="vb_cable",
-                titulo="VB-Cable instalado",
+                titulo=tx("VB-Cable instalado", "VB-Cable installed"),
                 estado="rojo",
-                mensaje="No tienes VB-Cable instalado. Instálalo y reinicia Windows.",
+                mensaje=tx(
+                    "No tienes VB-Cable instalado. Instálalo y reinicia Windows.",
+                    "VB-Cable is not installed. Install it and restart Windows.",
+                ),
                 accion="descargar_vbcable",
                 url=URL_DESCARGA_VBCABLE,
             )
@@ -68,18 +77,21 @@ def ejecutar_diagnostico(
         items.append(
             ItemDiagnostico(
                 id="salida",
-                titulo="Salida configurada",
+                titulo=tx("Salida configurada", "Output configured"),
                 estado="verde",
-                mensaje=f"Saliendo por {seleccionado.nombre}",
+                mensaje=tx(f"Saliendo por {seleccionado.nombre}", f"Routing to {seleccionado.nombre}"),
             )
         )
     elif seleccionado is not None and cable is not None:
         items.append(
             ItemDiagnostico(
                 id="salida",
-                titulo="Salida configurada",
+                titulo=tx("Salida configurada", "Output configured"),
                 estado="amarillo",
-                mensaje=f"La voz está saliendo por '{seleccionado.nombre}'.",
+                mensaje=tx(
+                    f"La voz está saliendo por '{seleccionado.nombre}'.",
+                    f"Audio is currently routed to '{seleccionado.nombre}'.",
+                ),
                 accion="usar_cable_input",
             )
         )
@@ -87,9 +99,12 @@ def ejecutar_diagnostico(
         items.append(
             ItemDiagnostico(
                 id="salida",
-                titulo="Salida configurada",
+                titulo=tx("Salida configurada", "Output configured"),
                 estado="amarillo",
-                mensaje="No hay salida seleccionada. Selecciona CABLE Input.",
+                mensaje=tx(
+                    "No hay salida seleccionada. Selecciona CABLE Input.",
+                    "No output selected. Choose CABLE Input.",
+                ),
                 accion="usar_cable_input",
             )
         )
@@ -97,38 +112,44 @@ def ejecutar_diagnostico(
         items.append(
             ItemDiagnostico(
                 id="salida",
-                titulo="Salida configurada",
+                titulo=tx("Salida configurada", "Output configured"),
                 estado="rojo",
-                mensaje="Sin dispositivo CABLE Input disponible.",
+                mensaje=tx(
+                    "Sin dispositivo CABLE Input disponible.",
+                    "No CABLE Input device available.",
+                ),
             )
         )
 
     if edge_tts_ok:
-        extra = " (respaldo offline Piper listo)" if piper_ok else ""
+        extra = tx(" (respaldo offline Piper listo)", " (Piper offline fallback ready)") if piper_ok else ""
         items.append(
             ItemDiagnostico(
                 id="motor_tts",
-                titulo="Motor de voz",
+                titulo=tx("Motor de voz", "Voice engine"),
                 estado="verde",
-                mensaje=f"Edge TTS responde correctamente{extra}.",
+                mensaje=tx(f"Edge TTS responde correctamente{extra}.", f"Edge TTS is responding properly{extra}."),
             )
         )
     elif piper_ok:
         items.append(
             ItemDiagnostico(
                 id="motor_tts",
-                titulo="Motor de voz",
+                titulo=tx("Motor de voz", "Voice engine"),
                 estado="amarillo",
-                mensaje="Sin internet: usando voz offline (Piper).",
+                mensaje=tx("Sin internet: usando voz offline (Piper).", "Offline: using Piper local voice."),
             )
         )
     else:
         items.append(
             ItemDiagnostico(
                 id="motor_tts",
-                titulo="Motor de voz",
+                titulo=tx("Motor de voz", "Voice engine"),
                 estado="rojo",
-                mensaje="Edge TTS no responde y no hay modelo Piper (.onnx) en voces/.",
+                mensaje=tx(
+                    "Edge TTS no responde y no hay modelo Piper (.onnx) en voces/.",
+                    "Edge TTS is unreachable and no Piper (.onnx) model was found in voces/.",
+                ),
             )
         )
 
@@ -137,18 +158,18 @@ def ejecutar_diagnostico(
         items.append(
             ItemDiagnostico(
                 id="escucharme",
-                titulo="Escucharme (opcional)",
+                titulo=tx("Escucharme (opcional)", "Monitor (optional)"),
                 estado="verde",
-                mensaje=f"Audífonos: {monitor.nombre}",
+                mensaje=tx(f"Audífonos: {monitor.nombre}", f"Headphones: {monitor.nombre}"),
             )
         )
     else:
         items.append(
             ItemDiagnostico(
                 id="escucharme",
-                titulo="Escucharme (opcional)",
+                titulo=tx("Escucharme (opcional)", "Monitor (optional)"),
                 estado="neutro",
-                mensaje="Desactivado",
+                mensaje=tx("Desactivado", "Disabled"),
             )
         )
 
@@ -157,36 +178,45 @@ def ejecutar_diagnostico(
             items.append(
                 ItemDiagnostico(
                     id="microfono",
-                    titulo="Puente de micrófono",
+                    titulo=tx("Puente de micrófono", "Microphone bridge"),
                     estado="info",
-                    mensaje=f"Silenciado ({microfono_nombre}); solo sale TTS por VB-Cable.",
+                    mensaje=tx(
+                        f"Silenciado ({microfono_nombre}); solo sale TTS por VB-Cable.",
+                        f"Muted ({microfono_nombre}); only TTS goes to VB-Cable.",
+                    ),
                 )
             )
         else:
             items.append(
                 ItemDiagnostico(
                     id="microfono",
-                    titulo="Puente de micrófono",
+                    titulo=tx("Puente de micrófono", "Microphone bridge"),
                     estado="verde",
-                    mensaje=f"Activo ({microfono_nombre} + TTS → VB-Cable).",
+                    mensaje=tx(
+                        f"Activo ({microfono_nombre} + TTS → VB-Cable).",
+                        f"Active ({microfono_nombre} + TTS → VB-Cable).",
+                    ),
                 )
             )
     else:
         items.append(
             ItemDiagnostico(
                 id="microfono",
-                titulo="Puente de micrófono",
+                titulo=tx("Puente de micrófono", "Microphone bridge"),
                 estado="neutro",
-                mensaje="Desactivado (solo texto)",
+                mensaje=tx("Desactivado (solo texto)", "Disabled (text only)"),
             )
         )
 
     items.append(
         ItemDiagnostico(
             id="discord",
-            titulo="Recordatorio Discord",
+            titulo=tx("Recordatorio Discord", "Discord reminder"),
             estado="info",
-            mensaje="En Discord, elige 'CABLE Output' como micrófono.",
+            mensaje=tx(
+                "En Discord, elige 'CABLE Output' como micrófono.",
+                "In Discord, choose 'CABLE Output' as your microphone.",
+            ),
         )
     )
 
@@ -195,16 +225,23 @@ def ejecutar_diagnostico(
     qwen_ruta = str(info_qwen.get("ruta_instalacion", ".venv-qwen"))
     qwen_voces = list(info_qwen.get("voces", [])) if isinstance(info_qwen.get("voces"), list) else []
     gpu_info = info_qwen.get("gpu") if isinstance(info_qwen.get("gpu"), dict) else {}
-    gpu_msg = str(gpu_info.get("mensaje", "")).strip()
+    gpu_msg = (
+        formatear_mensaje_gpu(gpu_info, idioma=idioma)
+        if gpu_info and ("disponible" in gpu_info or "recomendacion" in gpu_info)
+        else str(gpu_info.get("mensaje", "")).strip()
+    )
     sufijo_gpu = f" · GPU: {gpu_msg}" if gpu_msg else ""
 
     if qwen_ok and qwen_voces:
         items.append(
             ItemDiagnostico(
                 id="qwen",
-                titulo="Voces clonadas (Qwen3-TTS)",
+                titulo=tx("Voces clonadas (Qwen3-TTS)", "Cloned voices (Qwen3-TTS)"),
                 estado="verde",
-                mensaje=f"{len(qwen_voces)} clip(s) listos. Carpeta Qwen3: {qwen_ruta}{sufijo_gpu}",
+                mensaje=tx(
+                    f"{len(qwen_voces)} clip(s) listos. Carpeta Qwen3: {qwen_ruta}{sufijo_gpu}",
+                    f"{len(qwen_voces)} clip(s) ready. Qwen3 folder: {qwen_ruta}{sufijo_gpu}",
+                ),
                 accion="desinstalar_qwen",
             )
         )
@@ -212,9 +249,12 @@ def ejecutar_diagnostico(
         items.append(
             ItemDiagnostico(
                 id="qwen",
-                titulo="Voces clonadas (Qwen3-TTS)",
+                titulo=tx("Voces clonadas (Qwen3-TTS)", "Cloned voices (Qwen3-TTS)"),
                 estado="info",
-                mensaje=f"Qwen3 instalado en {qwen_ruta}; agrega un clip .wav/.mp3 en voces/.{sufijo_gpu}",
+                mensaje=tx(
+                    f"Qwen3 instalado en {qwen_ruta}; agrega un clip .wav/.mp3 en voces/.{sufijo_gpu}",
+                    f"Qwen3 installed at {qwen_ruta}; add a .wav/.mp3 clip in voces/.{sufijo_gpu}",
+                ),
                 accion="desinstalar_qwen",
             )
         )
@@ -222,10 +262,11 @@ def ejecutar_diagnostico(
         items.append(
             ItemDiagnostico(
                 id="qwen",
-                titulo="Voces clonadas (Qwen3-TTS)",
+                titulo=tx("Voces clonadas (Qwen3-TTS)", "Cloned voices (Qwen3-TTS)"),
                 estado="amarillo",
-                mensaje=(
-                    f"Qwen3-TTS no instalado (opcional). Se instalará en: {qwen_ruta}{sufijo_gpu}"
+                mensaje=tx(
+                    f"Qwen3-TTS no instalado (opcional). Se instalará en: {qwen_ruta}{sufijo_gpu}",
+                    f"Qwen3-TTS not installed (optional). Will install at: {qwen_ruta}{sufijo_gpu}",
                 ),
                 accion="descargar_qwen_bat",
                 url="/api/qwen/descargar-instalador",
