@@ -5,6 +5,19 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-10
+
+### Added
+- **Diccionario de pronunciación personal (`vozchat/diccionario.py`, `vozchat/servidor.py`, `vozchat/web/`):**
+  - Reglas editables persistidas en `diccionario.json` (`gg → yiyi`, `wtf → what the fuck`, `afk → a efe ka`, `brb → ya vuelvo`) aplicadas automáticamente al sintetizar sin alterar el historial.
+  - Modal en **Configuración** con lista visible `Reglas activas (N)`, alta, eliminación y restablecimiento.
+- **Idioma de interfaz Español / English y filtro multiidioma (`vozchat/tts/edge.py`, `vozchat/diagnostico.py`, `vozchat/tts/qwen.py`, `vozchat/web/`):**
+  - Traducción completa de la interfaz, modales, guía rápida, tarjetas de GPU/VRAM y diagnóstico de **Estado** entre `Español` y `English` con persistencia en `preferencias.json`.
+  - Filtro de voces junto a **Voz base** (`Español`, `English`, `Multilingual`, `日本語`, `Português`, `Français`, `Todos`/`All`).
+- **Python 3.11 portátil con `uv` (`vozchat/servidor.py`, `scripts/vozchat.iss`, `scripts/compilar_exe.ps1`, `instalar_qwen.bat`):**
+  - Detección de Python real ignorando el alias `WindowsApps\python.EXE` (código `9009`), inclusión de `.tools\uv.exe` en `VozChat-Setup.exe` y descarga automática de `uv.exe` en la versión portable al instalar Qwen3.
+  - Suite ampliada a **71 pruebas (`pytest`)** en verde y `pip-audit` limpio.
+
 ## [1.3.0] - 2026-12-09
 
 ### Added

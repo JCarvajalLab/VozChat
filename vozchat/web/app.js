@@ -93,6 +93,17 @@
   const btnFrasesDer = document.getElementById("btn-frases-der");
   const btnCfgVoces = document.getElementById("btn-cfg-voces");
   const btnLimpiarCache = document.getElementById("btn-limpiar-cache");
+  const selectIdioma = document.getElementById("select-idioma");
+  const selectFiltroVoces = document.getElementById("select-filtro-voces");
+  const btnCfgDiccionario = document.getElementById("btn-cfg-diccionario");
+  const modalDiccionario = document.getElementById("modal-diccionario");
+  const btnDicCerrar = document.getElementById("btn-dic-cerrar");
+  const inputDicClave = document.getElementById("input-dic-clave");
+  const inputDicValor = document.getElementById("input-dic-valor");
+  const btnDicAgregar = document.getElementById("btn-dic-agregar");
+  const listaDiccionario = document.getElementById("lista-diccionario");
+  const btnDicRestablecer = document.getElementById("btn-dic-restablecer");
+  const dicFeedback = document.getElementById("dic-feedback");
   const btnCfgMinimizar = document.getElementById("btn-cfg-minimizar");
   const btnSalirApp = document.getElementById("btn-salir-app");
   const cfgFeedback = document.getElementById("cfg-feedback");
@@ -134,7 +145,7 @@
   function confirmarCambioMotor(
     titulo,
     mensaje,
-    textoConfirmar = "Sí, cambiar",
+    textoConfirmar = t("btnSwitchConfirm"),
     esPeligro = false
   ) {
     if (!modalMotor || !modalMotorTitulo || !modalMotorTexto || !btnModalCancelar || !btnModalConfirmar) {
@@ -144,6 +155,7 @@
       const focoPrevio = document.activeElement;
       modalMotorTitulo.textContent = titulo;
       modalMotorTexto.textContent = mensaje;
+      btnModalCancelar.textContent = t("btnCancelar");
       btnModalConfirmar.textContent = textoConfirmar;
       btnModalConfirmar.classList.toggle("btn-danger", esPeligro);
       btnModalConfirmar.classList.toggle("btn-primary", !esPeligro);
@@ -250,8 +262,8 @@
     }
     if (modoActual === "qwen" && modo === "tts") {
       const ok = await confirmarCambioMotor(
-        "¿Cambiar a TTS?",
-        "Se detendrá el proceso de Qwen3-TTS y se liberará la memoria VRAM de la GPU."
+        t("switchTtsTitle"),
+        t("switchTtsMsg")
       );
       if (!ok) {
         return;
@@ -274,8 +286,8 @@
         });
       }
       const etiquetas = {
-        tts: "Modo TTS activo (Qwen3 liberado de memoria).",
-        qwen: "Modo Qwen3-TTS activo.",
+        tts: t("modoTts"),
+        qwen: t("modoQwen"),
       };
       mostrarFeedback(etiquetas[modo] || "");
     } catch (err) {
@@ -319,7 +331,7 @@
       synthProgressWrap.classList.remove("is-active");
       synthProgressWrap.setAttribute("aria-valuenow", "0");
     }
-    if (synthProgressLabel) synthProgressLabel.textContent = "Listo para hablar";
+    if (synthProgressLabel) synthProgressLabel.textContent = t("listoHablar");
     if (synthProgressStats) synthProgressStats.textContent = "0% · 0.0 s";
     if (synthProgressFill) synthProgressFill.style.width = "0%";
     actualizarBloqueoQwenEnVista();
@@ -362,7 +374,7 @@
     if (!synthProgressWrap || !synthProgressFill || !synthProgressLabel || !synthProgressStats) {
       return;
     }
-    synthProgressWrap.classList.toggle("is-active", autoOcultarMs === 0 && pct === 100 && label === "Reproduciendo...");
+    synthProgressWrap.classList.toggle("is-active", autoOcultarMs === 0 && pct === 100 && label === t("reproduciendo"));
     synthProgressWrap.setAttribute("aria-valuenow", String(pct));
     synthProgressLabel.textContent = label;
     synthProgressFill.style.width = `${pct}%`;
@@ -383,8 +395,8 @@
         if (!res.reproduciendo && (res.pendientes || 0) === 0 && !res.sintetizando) {
           clearInterval(timerPollingCola);
           timerPollingCola = null;
-          mostrarFeedback(`Listo (${tiempoTexto} s).`);
-          finalizarBarraProgreso("Completado", 100, `100% · ${tiempoTexto} s`, 1800);
+          mostrarFeedback(`${t("listoSeg")} (${tiempoTexto} s).`);
+          finalizarBarraProgreso(t("completado"), 100, `100% · ${tiempoTexto} s`, 1800);
           actualizarBloqueoQwenEnVista();
         }
       } catch {
@@ -535,10 +547,13 @@
     listaFrases.innerHTML = "";
     for (let i = 0; i < frasesRapidas.length; i++) {
       const frase = frasesRapidas[i];
+      const textoVisible = (!editandoFrases && idiomaUiActual === "en")
+        ? (FRASES_EN_TRADUCCION[frase] || frase)
+        : frase;
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "quick-chip";
-      btn.textContent = frase;
+      btn.textContent = textoVisible;
 
       if (editandoFrases) {
         const x = document.createElement("span");
@@ -553,17 +568,19 @@
           await guardarFrases(nuevas);
         });
       } else {
-        btn.title = "Clic para hablar al instante · Shift+Clic para cargar en la caja";
+        btn.title = idiomaUiActual === "en"
+          ? "Click to speak now · Shift+Click to load into box"
+          : "Clic para hablar al instante · Shift+Clic para cargar en la caja";
         btn.addEventListener("click", (ev) => {
           if (ev.shiftKey) {
-            textoInput.value = frase;
+            textoInput.value = textoVisible;
             actualizarContador();
             textoInput.focus();
             revisarOrtografia();
-            mostrarFeedback("Frase cargada en la caja de texto.");
+            mostrarFeedback(idiomaUiActual === "en" ? "Phrase loaded into box." : "Frase cargada en la caja de texto.");
             return;
           }
-          enviarTexto(frase);
+          enviarTexto(textoVisible);
         });
       }
       listaFrases.appendChild(btn);
@@ -585,7 +602,7 @@
     if (!items || items.length === 0) {
       const li = document.createElement("li");
       li.className = "empty-state";
-      li.textContent = "Aún no has enviado mensajes.";
+      li.textContent = t("historialVacio");
       listaHistorial.appendChild(li);
       return;
     }
@@ -621,22 +638,22 @@
     estadoPillDot.className = "dot";
     if (diag.tiene_criticos) {
       estadoPillDot.classList.add("dot-rojo");
-      estadoPillTexto.textContent = "Estado (Revisar)";
+      estadoPillTexto.textContent = t("estadoRevisar");
       alertaCritica.classList.toggle("hidden", vistaActual === "estado");
       const rojo = diag.items.find((i) => i.estado === "rojo");
-      alertaCriticaTexto.textContent = rojo ? rojo.mensaje : "Hay un problema de audio.";
+      alertaCriticaTexto.textContent = rojo ? rojo.mensaje : t("problemaAudio");
       const faltaCable = diag.items.some(
         (i) => i.id === "vb_cable" && i.estado === "rojo"
       );
       btnDescargarVbCableAlerta.classList.toggle("hidden", !faltaCable);
     } else if (tieneAmarillo) {
       estadoPillDot.classList.add("dot-amarillo");
-      estadoPillTexto.textContent = "Estado";
+      estadoPillTexto.textContent = t("estadoTab");
       alertaCritica.classList.add("hidden");
       btnDescargarVbCableAlerta.classList.add("hidden");
     } else {
       estadoPillDot.classList.add("dot-verde");
-      estadoPillTexto.textContent = "Estado (OK)";
+      estadoPillTexto.textContent = t("estadoOk");
       alertaCritica.classList.add("hidden");
       btnDescargarVbCableAlerta.classList.add("hidden");
     }
@@ -719,7 +736,7 @@
         btnInst.className = instalandoQwenActivo
           ? "btn btn-danger btn-sm diag-action"
           : "btn btn-primary btn-sm diag-action";
-        btnInst.textContent = instalandoQwenActivo ? "Cancelar instalación" : "Instalar Qwen3";
+        btnInst.textContent = instalandoQwenActivo ? t("qwenCancelInstall") : t("qwenInstall");
         btnInst.addEventListener("click", () => {
           if (instalandoQwenActivo) {
             cancelarInstalacionQwen();
@@ -750,8 +767,8 @@
           ? "btn btn-primary btn-sm"
           : "btn btn-secondary btn-sm";
         btnUpd.textContent = requiereUpd
-          ? "Actualizar Qwen3 (recomendado)"
-          : "Última versión";
+          ? t("qwenUpdateRec")
+          : t("qwenUpToDate");
         btnUpd.disabled = !requiereUpd;
         if (qwenActualizacion && qwenActualizacion.version_instalada) {
           btnUpd.title = `${qwenActualizacion.paquete || "Qwen3"} v${qwenActualizacion.version_instalada}`;
@@ -766,7 +783,7 @@
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "btn btn-secondary btn-sm";
-        btn.textContent = "Desinstalar Qwen3";
+        btn.textContent = t("qwenUninstall");
         btn.addEventListener("click", () => desinstalarQwen());
         acciones.appendChild(btn);
         li.appendChild(acciones);
@@ -788,7 +805,7 @@
     selectMonitor.innerHTML = "";
     const optOff = document.createElement("option");
     optOff.value = "";
-    optOff.textContent = "Desactivado";
+    optOff.textContent = t("monitorOff");
     selectMonitor.appendChild(optOff);
 
     for (const dev of dispositivos) {
@@ -796,7 +813,7 @@
       const opt = document.createElement("option");
       opt.value = String(dev.indice);
       opt.textContent = dev.es_predeterminado
-        ? `${dev.nombre} (Principal de Windows)`
+        ? `${dev.nombre} (${t("winDefault")})`
         : dev.nombre;
       if (monitorId !== null && dev.indice === monitorId) {
         opt.selected = true;
@@ -810,8 +827,8 @@
     const optOff = document.createElement("option");
     optOff.value = "";
     optOff.textContent = vbCableDisponibleActual
-      ? "Desactivado (solo texto)"
-      : "VB-Cable no instalado";
+      ? t("micOff")
+      : t("vbMissing");
     selectMicrofono.appendChild(optOff);
 
     if (vbCableDisponibleActual) {
@@ -820,7 +837,7 @@
         const opt = document.createElement("option");
         opt.value = String(dev.indice);
         opt.textContent = dev.es_predeterminado
-          ? `${dev.nombre} (Principal de Windows)`
+          ? `${dev.nombre} (${t("winDefault")})`
           : dev.nombre;
         if (microfonoId !== null && microfonoId !== undefined && dev.indice === microfonoId) {
           opt.selected = true;
@@ -829,7 +846,7 @@
       }
       selectMicrofono.title = "";
     } else {
-      selectMicrofono.title = "Instala VB-Cable (CABLE Input) para usar el puente de micrófono";
+      selectMicrofono.title = t("vbMissingHint");
     }
 
     const bloquearPorModo = vistaActual === "qwen" && !qwenDisponibleActual;
@@ -840,8 +857,8 @@
     microActivoActual = activo;
     btnSilenciarMicro.disabled = !activo || bloquearPorModo;
     btnSilenciarMicro.textContent = microSilenciadoActual
-      ? "Micro silenciado"
-      : "Silenciar micro";
+      ? t("micMuted")
+      : t("muteMic");
     btnSilenciarMicro.classList.toggle("btn-mute-activo", activo && microSilenciadoActual);
     iniciarPollingMic(activo);
   }
@@ -941,7 +958,7 @@
       const activoTts = !modoQwen;
       cardMotorTts.disabled = false;
       cardMotorTts.classList.toggle("active", activoTts);
-      badgeMotorTts.textContent = activoTts ? "Activo" : "Disponible";
+      badgeMotorTts.textContent = activoTts ? t("badgeActive") : t("badgeAvailable");
     }
 
     if (cardMotorQwenStd && badgeMotorQwenStd) {
@@ -952,12 +969,12 @@
       cardMotorQwenStd.classList.toggle("locked", !habStd);
       cardMotorQwenStd.classList.toggle("active", activoStd);
       badgeMotorQwenStd.textContent = !permStd
-        ? "Requiere 4 GB"
+        ? t("badgeReq4")
         : activoStd
-          ? "Activo"
+          ? t("badgeActive")
           : !qwenOk
-            ? "Sin instalar"
-            : "Disponible";
+            ? t("badgeNotInstalled")
+            : t("badgeAvailable");
     }
 
     if (cardMotorQwenFast && badgeMotorQwenFast) {
@@ -968,12 +985,12 @@
       cardMotorQwenFast.classList.toggle("locked", !habFast);
       cardMotorQwenFast.classList.toggle("active", activoFast);
       badgeMotorQwenFast.textContent = !permFast
-        ? "Requiere 6 GB"
+        ? t("badgeReq6")
         : activoFast
-          ? "Activo"
+          ? t("badgeActive")
           : !qwenOk
-            ? "Sin instalar"
-            : "Disponible";
+            ? t("badgeNotInstalled")
+            : t("badgeAvailable");
     }
   }
 
@@ -986,7 +1003,7 @@
     const optOffQwen = document.createElement("option");
     optOffQwen.value = "";
     optOffQwen.textContent =
-      vocesQwen.length === 0 ? "Sin clips en voces/" : "Seleccionar un clip";
+      vocesQwen.length === 0 ? t("qwenNoClips") : t("qwenSelectClip");
     selectQwen.appendChild(optOffQwen);
 
     qwenRefTexts = {};
@@ -1011,10 +1028,11 @@
     if (qwenNoInstalado) qwenNoInstalado.classList.toggle("hidden", qwenOk);
 
     if (qwenHint) {
-      const gpuMsg = qwenInfo && qwenInfo.gpu && qwenInfo.gpu.mensaje ? ` · ${qwenInfo.gpu.mensaje}` : "";
+      const gpuTexto = formatearMensajeGpu(qwenInfo && qwenInfo.gpu);
+      const gpuMsg = gpuTexto ? ` · ${gpuTexto}` : "";
       qwenHint.textContent = qwenOk
-        ? `Usa un clip limpio de 3–15 s (.wav o .mp3) en voces/${gpuMsg}.`
-        : `Requiere instalación opcional desde la pestaña Estado${gpuMsg}.`;
+        ? `${t("qwenHintOk")}${gpuMsg}.`
+        : `${t("qwenHintMissing")}${gpuMsg}.`;
     }
 
     selectVoz.disabled = false;
@@ -1084,7 +1102,7 @@
     const btnInst = document.getElementById("btn-instalar-qwen");
     const wrap = document.getElementById("qwen-progreso-wrap");
     if (btnInst) {
-      btnInst.textContent = activo ? "Cancelar instalación" : "Instalar Qwen3";
+      btnInst.textContent = activo ? t("qwenCancelInstall") : t("qwenInstall");
       btnInst.classList.toggle("btn-danger", activo);
       btnInst.classList.toggle("btn-primary", !activo);
     }
@@ -1105,9 +1123,9 @@
 
   async function cancelarInstalacionQwen() {
     const ok = await confirmarCambioMotor(
-      "¿Cancelar instalación de Qwen3?",
-      "Se detendrá la descarga en curso y se eliminarán de inmediato los archivos preinstalados en .venv-qwen.",
-      "Sí, cancelar",
+      t("qwenCancelTitle"),
+      t("qwenCancelMsg"),
+      t("qwenCancelBtn"),
       true
     );
     if (!ok) return;
@@ -1172,9 +1190,9 @@
 
   async function desinstalarQwen() {
     const ok = await confirmarCambioMotor(
-      "¿Desinstalar Qwen3-TTS?",
-      "Se eliminará la carpeta .venv-qwen de tu equipo. Podrás volver a instalarla cuando quieras.",
-      "Sí, desinstalar",
+      t("qwenUninstallTitle"),
+      t("qwenUninstallMsg"),
+      t("qwenUninstallBtn"),
       true
     );
     if (!ok) {
@@ -1213,31 +1231,474 @@
     "es-US": "EE. UU.",
     "es-UY": "Uruguay",
     "es-VE": "Venezuela",
+    "en-US": "EE. UU.",
+    "en-GB": "Reino Unido",
+    "en-AU": "Australia",
+    "en-CA": "Canadá",
+    "en-IN": "India",
+    "en-IE": "Irlanda",
+    "en-NZ": "Nueva Zelanda",
+    "en-ZA": "Sudáfrica",
+    "ja-JP": "Japón",
+    "pt-BR": "Brasil",
+    "pt-PT": "Portugal",
+    "fr-FR": "Francia",
+    "fr-CA": "Canadá (FR)",
+    "de-DE": "Alemania",
+    "it-IT": "Italia",
+    "ko-KR": "Corea",
+    "zh-CN": "China",
   };
+
+  let idiomaUiActual = "es";
+  let filtroVocesActual = "es";
+  let diccionarioReglas = {};
+
+  const I18N_TEXTOS = {
+    es: {
+      subtitle: "Puente de voz local para VB-Cable",
+      estadoTab: "Estado",
+      estadoOk: "Estado (OK)",
+      estadoRevisar: "Estado (Revisar)",
+      problemaAudio: "Hay un problema de audio.",
+      placeholderTexto: "Escribe tu mensaje y presiona Enter para hablar... (Shift+Enter para nueva línea)",
+      listoHablar: "Listo para hablar",
+      listoSeg: "Listo",
+      reproduciendo: "Reproduciendo...",
+      completado: "Completado",
+      modoTts: "Modo TTS activo (Qwen3 liberado de memoria).",
+      modoQwen: "Modo Qwen3-TTS activo.",
+      btnHablar: "Hablar ↵",
+      btnDetener: "Detener",
+      lblVozBase: "Voz base",
+      lblMicro: "Mi micrófono (mezcla hacia VB-Cable)",
+      micOff: "Desactivado (solo texto)",
+      vbMissing: "VB-Cable no instalado",
+      vbMissingHint: "Instala VB-Cable (CABLE Input) para usar el puente de micrófono",
+      muteMic: "Silenciar micro",
+      micMuted: "Micro silenciado",
+      lblMonitor: "Escucharme (audífonos)",
+      monitorOff: "Desactivado",
+      winDefault: "Principal de Windows",
+      lblVolumen: "Volumen",
+      qwenLabel: "Voz clonada (Qwen3-TTS 0.6B)",
+      qwenNoClips: "Sin clips en voces/",
+      qwenSelectClip: "Seleccionar un clip",
+      qwenAbrir: "Abrir",
+      qwenHintOk: "Usa un clip limpio de 3–15 s (.wav o .mp3) en voces/",
+      qwenHintMissing: "Requiere instalación opcional desde la pestaña Estado",
+      qwenRefLbl: "Transcripción exacta del clip (opcional — mejora el acento)",
+      qwenAgregarTxt: "Agregar texto del clip",
+      qwenMissingBanner: "Qwen3-TTS no está instalado. Para habilitarlo debes instalar Qwen3 desde la pestaña Estado.",
+      qwenIrEstado: "Ir a Estado",
+      historialTitulo: "Historial",
+      historialHint: "Clic para cargar en la caja de texto.",
+      btnEditar: "Editar",
+      btnListo: "Listo",
+      btnLimpiar: "Limpiar",
+      nuevaFrasePh: "Nueva frase rápida (ej. ya vuelvo)",
+      cfgTitulo: "Configuración",
+      cfgCerrar: "Cerrar",
+      cfgSecComp: "Comportamiento",
+      cfgTopLbl: "Siempre en primer plano",
+      cfgTopDesc: "Mantiene la ventana visible encima de juegos u otras apps",
+      cfgLangLbl: "Idioma / Language",
+      cfgLangDesc: "Cambia el idioma principal de la interfaz",
+      cfgDicLbl: "Diccionario de pronunciación",
+      cfgDicDesc: "Reemplaza abreviaturas o apodos antes de hablar",
+      cfgAtajoLbl: "Atajo global",
+      cfgAtajoDesc: "Enfoca VozChat desde cualquier juego o app",
+      cfgSecFiles: "Archivos y mantenimiento",
+      cfgVocesLbl: "Carpeta de voces",
+      cfgVocesDesc: "Clips de Qwen3 (.wav/.mp3) y modelos offline",
+      cfgVocesBtn: "Abrir voces/",
+      cfgCacheLbl: "Caché de audio",
+      cfgCacheDesc: "Libera audios guardados en disco y memoria",
+      cfgCacheBtn: "Limpiar caché",
+      cfgMin: "Minimizar",
+      cfgSalir: "Salir de VozChat",
+      ayudaTitulo: "Guía rápida de VozChat",
+      ayuda1T: "Configura Discord o tu juego (una sola vez):",
+      ayuda1D: "En los ajustes de voz, elige <code>CABLE Output</code> como tu micrófono de entrada.",
+      ayuda2T: "Escribe y habla al instante:",
+      ayuda2D: "Escribe en la caja y presiona <code>Enter</code>. En las frases rápidas, haz clic para hablar al tiro o <code>Shift+Clic</code> para solo copiarlas en la caja.",
+      ayuda3T: "Atajos cómodos mientras juegas:",
+      ayuda3D: "Usa <code>Ctrl+Shift+Espacio</code> para traer VozChat al frente y <code>Esc</code> para detener el audio al momento.",
+      estadoTitulo: "Panel de estado y diagnóstico",
+      estadoDesc: "Verifica que VB-Cable, la salida de audio y los motores de voz funcionen bien.",
+      btnProbar: "Probar sonido",
+      btnRevisar: "Revisar de nuevo",
+      lblNivelPrueba: "Nivel de prueba",
+      vramTitulo: "GPU y selector de motor",
+      dicTitulo: "Diccionario de pronunciación",
+      dicDesc: "Palabras clave que se reemplazan automáticamente al hablar (sin alterar tu historial).",
+      dicListTitulo: "Reglas activas",
+      btnAgregar: "Agregar",
+      btnRestablecer: "Restablecer",
+      btnGuardar: "Guardar",
+      btnCancelar: "Cancelar",
+      filtroTodos: "Todos",
+      vramTtsMeta: "No requiere GPU · ~0.5 s",
+      vramQwenStdTitle: "Qwen3 Estándar",
+      vramQwenStdMeta: "Mín. 4 GB VRAM · ~10–25 s",
+      vramQwenFastTitle: "Qwen3 Rápido",
+      vramQwenFastMeta: "Mín. 6 GB VRAM · ~1–3 s",
+      badgeActive: "Activo",
+      badgeAvailable: "Disponible",
+      badgeNotInstalled: "Sin instalar",
+      badgeReq4: "Requiere 4 GB",
+      badgeReq6: "Requiere 6 GB",
+      qwenInstall: "Instalar Qwen3",
+      qwenCancelInstall: "Cancelar instalación",
+      qwenUpdateRec: "Actualizar Qwen3 (recomendado)",
+      qwenUpToDate: "Última versión",
+      qwenUninstall: "Desinstalar Qwen3",
+      qwenCancelTitle: "¿Cancelar instalación de Qwen3?",
+      qwenCancelMsg: "Se detendrá la descarga en curso y se eliminarán de inmediato los archivos preinstalados en .venv-qwen.",
+      qwenCancelBtn: "Sí, cancelar",
+      qwenUninstallTitle: "¿Desinstalar Qwen3-TTS?",
+      qwenUninstallMsg: "Se eliminará la carpeta .venv-qwen de tu equipo. Podrás volver a instalarla cuando quieras.",
+      qwenUninstallBtn: "Sí, desinstalar",
+      switchTtsTitle: "¿Cambiar a TTS?",
+      switchTtsMsg: "Se detendrá el proceso de Qwen3-TTS y se liberará la memoria VRAM de la GPU.",
+      switchTtsPanelMsg: "Se detendrá el motor Qwen3 actual y se liberará la VRAM ocupada en tu GPU.",
+      switchStdTitle: "¿Cambiar a Qwen3 Estándar?",
+      switchStdMsg: "Esto detendrá el motor actual y cargará Qwen3 Estándar en tu GPU (puede tardar ~15 s).",
+      switchFastTitle: "¿Cambiar a Qwen3 Rápido?",
+      switchFastMsg: "Esto detendrá el motor actual y cargará Qwen3 Rápido con CUDA Graphs en tu GPU (puede tardar ~20 s).",
+      switchDefaultTitle: "¿Cambiar de motor?",
+      switchDefaultMsg: "¿Estás seguro de que quieres cambiar el motor de voz?",
+      switchFeedback: "Cambiando motor...",
+      btnSwitchConfirm: "Sí, cambiar",
+      closeAppTitle: "¿Cerrar VozChat?",
+      closeAppMsg: "Se detendrá el puente de voz y se cerrará la aplicación.",
+      closeAppBtn: "Sí, cerrar",
+      historialVacio: "Aún no has enviado mensajes.",
+      reproduciendoPrefix: "Reproduciendo",
+      origenCache: " (caché)",
+      btnChecking: "Revisando...",
+      diagStartCheck: "Iniciando revisión de componentes...",
+      diagCheckingItem: "Revisando {item}...",
+      diagLastCheckCrit: "Última revisión ({hora}): hay puntos críticos por revisar.",
+      diagLastCheckOk: "Última revisión ({hora}): diagnóstico actualizado.",
+      cacheClearedMsg: "Caché limpiada ({n} archivos eliminados).",
+    },
+    en: {
+      subtitle: "Local voice bridge for VB-Cable",
+      estadoTab: "Status",
+      estadoOk: "Status (OK)",
+      estadoRevisar: "Status (Check)",
+      problemaAudio: "Audio issue detected.",
+      placeholderTexto: "Type your message and press Enter to speak... (Shift+Enter for new line)",
+      listoHablar: "Ready to speak",
+      listoSeg: "Done",
+      reproduciendo: "Playing...",
+      completado: "Completed",
+      modoTts: "Standard TTS mode active (Qwen3 unloaded).",
+      modoQwen: "Qwen3-TTS mode active.",
+      btnHablar: "Speak ↵",
+      btnDetener: "Stop",
+      lblVozBase: "Base voice",
+      lblMicro: "My microphone (mix to VB-Cable)",
+      micOff: "Disabled (text only)",
+      vbMissing: "VB-Cable not installed",
+      vbMissingHint: "Install VB-Cable (CABLE Input) to mix your microphone",
+      muteMic: "Mute mic",
+      micMuted: "Mic muted",
+      lblMonitor: "Monitor (headphones)",
+      monitorOff: "Disabled",
+      winDefault: "Windows Default",
+      lblVolumen: "Volume",
+      qwenLabel: "Cloned voice (Qwen3-TTS 0.6B)",
+      qwenNoClips: "No clips in voces/",
+      qwenSelectClip: "Select a clip",
+      qwenAbrir: "Open",
+      qwenHintOk: "Use a clean 3–15 s (.wav or .mp3) clip in voces/",
+      qwenHintMissing: "Requires optional install from the Status tab",
+      qwenRefLbl: "Exact clip transcript (optional — improves accent)",
+      qwenAgregarTxt: "Add clip text",
+      qwenMissingBanner: "Qwen3-TTS is not installed. Install Qwen3 from the Status tab to enable it.",
+      qwenIrEstado: "Go to Status",
+      historialTitulo: "History",
+      historialHint: "Click to load into the text box.",
+      btnEditar: "Edit",
+      btnListo: "Done",
+      btnLimpiar: "Clear",
+      nuevaFrasePh: "New quick phrase (e.g. brb)",
+      cfgTitulo: "Settings",
+      cfgCerrar: "Close",
+      cfgSecComp: "Behavior",
+      cfgTopLbl: "Always on top",
+      cfgTopDesc: "Keep the window visible above games or other apps",
+      cfgLangLbl: "Language / Idioma",
+      cfgLangDesc: "Change the main interface language",
+      cfgDicLbl: "Pronunciation dictionary",
+      cfgDicDesc: "Replace abbreviations or nicknames before speaking",
+      cfgAtajoLbl: "Global shortcut",
+      cfgAtajoDesc: "Focus VozChat from any game or app",
+      cfgSecFiles: "Files & maintenance",
+      cfgVocesLbl: "Voices folder",
+      cfgVocesDesc: "Qwen3 clips (.wav/.mp3) and offline models",
+      cfgVocesBtn: "Open voces/",
+      cfgCacheLbl: "Audio cache",
+      cfgCacheDesc: "Free saved audio from disk and memory",
+      cfgCacheBtn: "Clear cache",
+      cfgMin: "Minimize",
+      cfgSalir: "Quit VozChat",
+      ayudaTitulo: "VozChat Quick Guide",
+      ayuda1T: "Set up Discord or your game (once):",
+      ayuda1D: "In voice settings, choose <code>CABLE Output</code> as your input microphone.",
+      ayuda2T: "Type and speak instantly:",
+      ayuda2D: "Type in the box and press <code>Enter</code>. Click quick phrases to speak right away, or <code>Shift+Click</code> to just load them.",
+      ayuda3T: "Handy shortcuts while gaming:",
+      ayuda3D: "Use <code>Ctrl+Shift+Space</code> to bring VozChat to the front and <code>Esc</code> to stop audio immediately.",
+      estadoTitulo: "Status & Diagnostics",
+      estadoDesc: "Verify that VB-Cable, audio output, and voice engines work properly.",
+      btnProbar: "Test sound",
+      btnRevisar: "Check again",
+      lblNivelPrueba: "Test level",
+      vramTitulo: "GPU & Engine Selector",
+      dicTitulo: "Pronunciation dictionary",
+      dicDesc: "Keywords automatically replaced before speaking (your history stays unchanged).",
+      dicListTitulo: "Active rules",
+      btnAgregar: "Add",
+      btnRestablecer: "Reset",
+      btnGuardar: "Save",
+      btnCancelar: "Cancel",
+      filtroTodos: "All",
+      vramTtsMeta: "No GPU required · ~0.5 s",
+      vramQwenStdTitle: "Qwen3 Standard",
+      vramQwenStdMeta: "Min. 4 GB VRAM · ~10–25 s",
+      vramQwenFastTitle: "Qwen3 Fast",
+      vramQwenFastMeta: "Min. 6 GB VRAM · ~1–3 s",
+      badgeActive: "Active",
+      badgeAvailable: "Available",
+      badgeNotInstalled: "Not installed",
+      badgeReq4: "Requires 4 GB",
+      badgeReq6: "Requires 6 GB",
+      qwenInstall: "Install Qwen3",
+      qwenCancelInstall: "Cancel installation",
+      qwenUpdateRec: "Update Qwen3 (recommended)",
+      qwenUpToDate: "Up to date",
+      qwenUninstall: "Uninstall Qwen3",
+      qwenCancelTitle: "Cancel Qwen3 installation?",
+      qwenCancelMsg: "The ongoing download will stop and preinstalled files in .venv-qwen will be removed immediately.",
+      qwenCancelBtn: "Yes, cancel",
+      qwenUninstallTitle: "Uninstall Qwen3-TTS?",
+      qwenUninstallMsg: "The .venv-qwen folder will be removed from your computer. You can reinstall it anytime.",
+      qwenUninstallBtn: "Yes, uninstall",
+      switchTtsTitle: "Switch to TTS?",
+      switchTtsMsg: "The Qwen3-TTS process will stop and GPU VRAM will be freed.",
+      switchTtsPanelMsg: "The current Qwen3 engine will stop and GPU VRAM will be freed.",
+      switchStdTitle: "Switch to Qwen3 Standard?",
+      switchStdMsg: "This will stop the current engine and load Qwen3 Standard on your GPU (may take ~15 s).",
+      switchFastTitle: "Switch to Qwen3 Fast?",
+      switchFastMsg: "This will stop the current engine and load Qwen3 Fast with CUDA Graphs on your GPU (may take ~20 s).",
+      switchDefaultTitle: "Switch engine?",
+      switchDefaultMsg: "Are you sure you want to switch the voice engine?",
+      switchFeedback: "Switching engine...",
+      btnSwitchConfirm: "Yes, switch",
+      closeAppTitle: "Quit VozChat?",
+      closeAppMsg: "The voice bridge will stop and the app will close.",
+      closeAppBtn: "Yes, quit",
+      historialVacio: "You haven't sent any messages yet.",
+      reproduciendoPrefix: "Playing",
+      origenCache: " (cached)",
+      btnChecking: "Checking...",
+      diagStartCheck: "Starting component check...",
+      diagCheckingItem: "Checking {item}...",
+      diagLastCheckCrit: "Last check ({hora}): critical issues need attention.",
+      diagLastCheckOk: "Last check ({hora}): diagnostics updated.",
+      cacheClearedMsg: "Cache cleared ({n} files removed).",
+    },
+  };
+
+  const FRASES_EN_TRADUCCION = {
+    "Sí": "Yes",
+    "No": "No",
+    "Jajaja": "Hahaha",
+    "Esperen": "Wait",
+    "No puedo hablar, pero los escucho": "I can't talk, I'm listening",
+    "Ya vuelvo": "BRB",
+  };
+
+  function t(clave) {
+    const dic = I18N_TEXTOS[idiomaUiActual] || I18N_TEXTOS.es;
+    return dic[clave] || I18N_TEXTOS.es[clave] || clave;
+  }
+
+  function formatearMensajeGpu(gpu) {
+    if (!gpu) return "";
+    if (idiomaUiActual !== "en") return gpu.mensaje || "";
+    const nombre = String(gpu.nombre || "").trim();
+    if (!gpu.disponible) {
+      if (nombre) {
+        return `${nombre} (not compatible: Qwen3 requires NVIDIA CUDA) — Use the TTS tab`;
+      }
+      return "No NVIDIA CUDA GPU detected — Recommended: TTS tab (Edge-TTS / Piper)";
+    }
+    const vram = Number(gpu.vram_gb || 0).toFixed(1);
+    const rec = gpu.recomendacion || "tts";
+    const sufijo = rec === "faster"
+      ? "Recommended: Qwen3 Fast (CUDA Graphs)"
+      : rec === "standard"
+        ? "Recommended: Qwen3 Standard (less VRAM)"
+        : "Recommended: Edge-TTS / Piper (VRAM < 4 GB)";
+    return `${nombre} (${vram} GB VRAM) — ${sufijo}`;
+  }
+
+  function aplicarIdiomaUI(lang) {
+    const clave = lang === "en" ? "en" : "es";
+    idiomaUiActual = clave;
+    const set = (sel, val) => {
+      const el = typeof sel === "string" ? document.querySelector(sel) : sel;
+      if (el) el.textContent = val;
+    };
+    set(".subtitle", t("subtitle"));
+    if (textoInput) textoInput.placeholder = t("placeholderTexto");
+    if (synthProgressWrap && !synthProgressWrap.classList.contains("is-active")) {
+      set(synthProgressLabel, t("listoHablar"));
+    }
+    set(btnHablar?.querySelector("span"), t("btnHablar"));
+    set(btnDetener?.querySelector("span"), t("btnDetener"));
+    set("#lbl-voz-base", t("lblVozBase"));
+    set('label[for="select-microfono"]', t("lblMicro"));
+    set('label[for="select-monitor"]', t("lblMonitor"));
+    const lblVol = document.querySelector('label[for="range-volumen"]');
+    if (lblVol && lblVol.firstChild) {
+      lblVol.firstChild.textContent = `${t("lblVolumen")} `;
+    }
+    set('label[for="select-qwen"]', t("qwenLabel"));
+    set(btnAbrirVocesQwen, t("qwenAbrir"));
+    set('label[for="input-qwen-ref-text"]', t("qwenRefLbl"));
+    set(btnAgregarQwenTxt, t("qwenAgregarTxt"));
+    set(btnEditarQwenTxt, t("btnEditar"));
+    set(btnGuardarQwenTxt, t("btnGuardar"));
+    set(btnCancelarQwenTxt, t("btnCancelar"));
+    set("#qwen-no-instalado > span", t("qwenMissingBanner"));
+    set(btnQwenIrEstado, t("qwenIrEstado"));
+
+    set(".history-card h2", t("historialTitulo"));
+    set(".history-card > .hint", t("historialHint"));
+    if (btnEditarFrases) set(btnEditarFrases, editandoFrases ? t("btnListo") : t("btnEditar"));
+    set(btnLimpiarHistorial, t("btnLimpiar"));
+    if (inputNuevaFrase) inputNuevaFrase.placeholder = t("nuevaFrasePh");
+    set(btnAgregarFrase, t("btnAgregar"));
+    set(btnRestablecerFrases, t("btnRestablecer"));
+
+    set("#modal-config-titulo", t("cfgTitulo"));
+    set(btnCfgCerrar, t("cfgCerrar"));
+    const secTitles = document.querySelectorAll("#modal-config .cfg-section-title");
+    if (secTitles[0]) secTitles[0].textContent = t("cfgSecComp");
+    if (secTitles[1]) secTitles[1].textContent = t("cfgSecFiles");
+    set('label[for="chk-siempre-visible"]', t("cfgTopLbl"));
+    set('label[for="chk-siempre-visible"] + .cfg-desc', t("cfgTopDesc"));
+    set("#lbl-cfg-idioma", t("cfgLangLbl"));
+    set("#desc-cfg-idioma", t("cfgLangDesc"));
+    set("#lbl-cfg-diccionario", t("cfgDicLbl"));
+    set("#desc-cfg-diccionario", t("cfgDicDesc"));
+    const nReglas = Object.keys(diccionarioReglas || {}).length;
+    set(btnCfgDiccionario, `${t("btnEditar")} (${nReglas})`);
+    set("#lbl-cfg-atajo", t("cfgAtajoLbl"));
+    set("#desc-cfg-atajo", t("cfgAtajoDesc"));
+    const cfgRows = document.querySelectorAll("#modal-config .cfg-row");
+    if (cfgRows[4]) {
+      set(cfgRows[4].querySelector(".cfg-label"), t("cfgVocesLbl"));
+      set(cfgRows[4].querySelector(".cfg-desc"), t("cfgVocesDesc"));
+    }
+    if (cfgRows[5]) {
+      set(cfgRows[5].querySelector(".cfg-label"), t("cfgCacheLbl"));
+      set(cfgRows[5].querySelector(".cfg-desc"), t("cfgCacheDesc"));
+    }
+    set(btnCfgVoces, t("cfgVocesBtn"));
+    set(btnLimpiarCache, t("cfgCacheBtn"));
+    set(btnCfgMinimizar, t("cfgMin"));
+    set(btnSalirApp, t("cfgSalir"));
+
+    set("#modal-ayuda-titulo", t("ayudaTitulo"));
+    set(btnAyudaCerrar, t("cfgCerrar"));
+    const helpSteps = document.querySelectorAll("#modal-ayuda .help-steps li");
+    if (helpSteps[0]) {
+      set(helpSteps[0].querySelector("strong"), t("ayuda1T"));
+      const s = helpSteps[0].querySelector("span");
+      if (s) s.innerHTML = t("ayuda1D");
+    }
+    if (helpSteps[1]) {
+      set(helpSteps[1].querySelector("strong"), t("ayuda2T"));
+      const s = helpSteps[1].querySelector("span");
+      if (s) s.innerHTML = t("ayuda2D");
+    }
+    if (helpSteps[2]) {
+      set(helpSteps[2].querySelector("strong"), t("ayuda3T"));
+      const s = helpSteps[2].querySelector("span");
+      if (s) s.innerHTML = t("ayuda3D");
+    }
+
+    set("#panel-estado h2", t("estadoTitulo"));
+    set("#panel-estado .card-header .hint", t("estadoDesc"));
+    set(btnProbar, t("btnProbar"));
+    set(btnRevisar, t("btnRevisar"));
+    set("#panel-estado .meter-label", t("lblNivelPrueba"));
+    set("#vram-panel .vram-title", t("vramTitulo"));
+    set("#select-filtro-voces option[value='todos']", t("filtroTodos"));
+    set("#card-motor-tts .motor-card-meta", t("vramTtsMeta"));
+    set("#card-motor-qwen-std .motor-card-title span:last-child", t("vramQwenStdTitle"));
+    set("#card-motor-qwen-std .motor-card-meta", t("vramQwenStdMeta"));
+    set("#card-motor-qwen-fast .motor-card-title span:last-child", t("vramQwenFastTitle"));
+    set("#card-motor-qwen-fast .motor-card-meta", t("vramQwenFastMeta"));
+
+    set("#modal-dic-titulo", t("dicTitulo"));
+    set("#modal-dic-desc", t("dicDesc"));
+    set(btnDicAgregar, t("btnAgregar"));
+    set(btnDicRestablecer, t("btnRestablecer"));
+    set(btnDicCerrar, t("cfgCerrar"));
+    if (selectIdioma) selectIdioma.value = clave;
+
+    renderFrases();
+    renderDiccionario();
+    if (ultimoDiagnostico && ultimoDiagnostico.items) {
+      renderDiagnostico(ultimoDiagnostico);
+    }
+  }
 
   function formatearNombreVoz(voz) {
     const idioma = voz.idioma || "";
-    const pais = PAISES_POR_IDIOMA[idioma] || idioma || "Español";
+    const pais = PAISES_POR_IDIOMA[idioma] || idioma || "Voz";
     let nombreLimpio = (voz.nombre || "")
-      .replace(/^[a-z]{2}-[A-Z]{2}-/, "")
+      .replace(/^[a-z]{2,3}-[A-Z]{2}-/, "")
       .replace(/(Multilingual)?Neural$/, "");
     if (!nombreLimpio) nombreLimpio = voz.nombre || "";
-    return `${pais} · ${nombreLimpio} (${idioma})`;
+    const sufijo = voz.multilingue ? `${idioma} · Multi` : idioma;
+    return `${pais} · ${nombreLimpio} (${sufijo})`;
   }
 
-  async function cargarVoces(vozActual) {
+  async function cargarVoces(vozActual, filtro = filtroVocesActual) {
+    const filtroEfectivo = filtro || "es";
+    filtroVocesActual = filtroEfectivo;
+    if (selectFiltroVoces) selectFiltroVoces.value = filtroEfectivo;
     try {
-      const data = await api("/api/voces");
+      const data = await api(`/api/voces?filtro=${encodeURIComponent(filtroEfectivo)}`);
       selectVoz.innerHTML = "";
       const ordenadas = [...(data.voces || [])].sort((a, b) =>
         formatearNombreVoz(a).localeCompare(formatearNombreVoz(b), "es")
       );
+      let seleccionada = false;
       for (const voz of ordenadas) {
         const opt = document.createElement("option");
         opt.value = voz.nombre;
         opt.textContent = formatearNombreVoz(voz);
-        if (voz.nombre === vozActual) opt.selected = true;
+        if (voz.nombre === vozActual) {
+          opt.selected = true;
+          seleccionada = true;
+        }
         selectVoz.appendChild(opt);
+      }
+      if (!seleccionada && selectVoz.options.length > 0) {
+        selectVoz.selectedIndex = 0;
+        await api("/api/config", {
+          method: "POST",
+          body: JSON.stringify({ voz: selectVoz.value }),
+        }).catch(() => {});
       }
     } catch {
       selectVoz.innerHTML = "";
@@ -1324,6 +1785,17 @@
 
     frasesRapidas = data.frases_rapidas || [];
     renderFrases();
+    if (data.diccionario) {
+      diccionarioReglas = data.diccionario;
+      renderDiccionario();
+    }
+    if (data.config.idioma_ui && data.config.idioma_ui !== idiomaUiActual) {
+      aplicarIdiomaUI(data.config.idioma_ui);
+    }
+    if (data.config.filtro_voces) {
+      filtroVocesActual = data.config.filtro_voces;
+      if (selectFiltroVoces) selectFiltroVoces.value = filtroVocesActual;
+    }
 
     if (data.cola) {
       actualizarColaBadge(data.cola.pendientes || 0);
@@ -1342,7 +1814,7 @@
     renderDiagnostico(ultimoDiagnostico);
     renderHistorial(data.historial);
     if (selectVoz.options.length === 0) {
-      await cargarVoces(data.config.voz);
+      await cargarVoces(data.config.voz, filtroVocesActual);
     }
   }
 
@@ -1402,10 +1874,10 @@
 
       renderHistorial(data.historial);
       actualizarColaBadge(data.pendientes || 0);
-      const origen = data.desde_cache ? " (caché)" : "";
+      const origen = data.desde_cache ? t("origenCache") : "";
       const motor = data.motor === "piper" ? " [Piper offline]" : "";
-      mostrarFeedback(`Reproduciendo${motor}${origen} (${tiempoTexto} s)...`);
-      finalizarBarraProgreso("Reproduciendo...", 100, `100% · ${tiempoTexto} s`, 0);
+      mostrarFeedback(`${t("reproduciendoPrefix")}${motor}${origen} (${tiempoTexto} s)...`);
+      finalizarBarraProgreso(t("reproduciendo"), 100, `100% · ${tiempoTexto} s`, 0);
       iniciarPollingCola(tiempoTexto);
     } catch (err) {
       if (err && err.name === "AbortError") {
@@ -1508,6 +1980,38 @@
       body: JSON.stringify({ voz: selectVoz.value }),
     });
   });
+
+  if (selectFiltroVoces) {
+    selectFiltroVoces.addEventListener("change", async () => {
+      const filtro = selectFiltroVoces.value || "es";
+      await api("/api/config", {
+        method: "POST",
+        body: JSON.stringify({ filtro_voces: filtro }),
+      }).catch(() => {});
+      await cargarVoces(selectVoz.value, filtro);
+    });
+  }
+
+  if (selectIdioma) {
+    selectIdioma.addEventListener("change", async () => {
+      const lang = selectIdioma.value === "en" ? "en" : "es";
+      aplicarIdiomaUI(lang);
+      const cambioFiltroAuto =
+        (lang === "en" && filtroVocesActual === "es")
+        || (lang === "es" && filtroVocesActual === "en");
+      const payload = cambioFiltroAuto
+        ? { idioma_ui: lang, filtro_voces: lang }
+        : { idioma_ui: lang };
+      await api("/api/config", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      }).catch(() => {});
+      await cargarEstado(false);
+      if (cambioFiltroAuto) {
+        await cargarVoces(selectVoz.value, lang);
+      }
+    });
+  }
 
   let ultimoEnvioVol = 0;
   let timerVolumen = null;
@@ -1670,15 +2174,15 @@
 
   btnRevisar.addEventListener("click", async () => {
     btnRevisar.disabled = true;
-    btnRevisar.textContent = "Revisando...";
-    mostrarDiagFeedback("Iniciando revisión de componentes...");
+    btnRevisar.textContent = t("btnChecking");
+    mostrarDiagFeedback(t("diagStartCheck"));
     try {
       await cargarEstado(true);
       const items = [...listaDiag.querySelectorAll(".diag-item")];
       for (const itemEl of items) {
-        const titulo = itemEl.querySelector(".diag-title")?.textContent || "componente";
+        const titulo = itemEl.querySelector(".diag-title")?.textContent || "component";
         itemEl.classList.add("is-scanning");
-        mostrarDiagFeedback(`Revisando ${titulo}...`);
+        mostrarDiagFeedback(t("diagCheckingItem").replace("{item}", titulo));
         await new Promise((resolve) => setTimeout(resolve, 145));
         itemEl.classList.remove("is-scanning");
       }
@@ -1690,15 +2194,15 @@
       const hayCriticos = estadoPillDot.classList.contains("dot-rojo");
       mostrarDiagFeedback(
         hayCriticos
-          ? `Última revisión (${hora}): hay puntos críticos por revisar.`
-          : `Última revisión (${hora}): diagnóstico actualizado.`,
+          ? t("diagLastCheckCrit").replace("{hora}", hora)
+          : t("diagLastCheckOk").replace("{hora}", hora),
         hayCriticos
       );
     } catch (err) {
       mostrarDiagFeedback(err.message, true);
     } finally {
       btnRevisar.disabled = false;
-      btnRevisar.textContent = "Revisar de nuevo";
+      btnRevisar.textContent = t("btnRevisar");
     }
   });
   async function seleccionarMotorDesdePanel(modo, qwenMotor = null) {
@@ -1713,19 +2217,19 @@
     }
 
     const titulos = {
-      tts: "¿Cambiar a TTS?",
-      standard: "¿Cambiar a Qwen3 Estándar?",
-      faster: "¿Cambiar a Qwen3 Rápido?",
+      tts: t("switchTtsTitle"),
+      standard: t("switchStdTitle"),
+      faster: t("switchFastTitle"),
     };
     const mensajes = {
-      tts: "Se detendrá el motor Qwen3 actual y se liberará la VRAM ocupada en tu GPU.",
-      standard: "Esto detendrá el motor actual y cargará Qwen3 Estándar en tu GPU (puede tardar ~15 s).",
-      faster: "Esto detendrá el motor actual y cargará Qwen3 Rápido con CUDA Graphs en tu GPU (puede tardar ~20 s).",
+      tts: t("switchTtsPanelMsg"),
+      standard: t("switchStdMsg"),
+      faster: t("switchFastMsg"),
     };
     const clave = qwenMotor || modo;
     const confirmado = await confirmarCambioMotor(
-      titulos[clave] || "¿Cambiar de motor?",
-      mensajes[clave] || "¿Estás seguro de que quieres cambiar el motor de voz?"
+      titulos[clave] || t("switchDefaultTitle"),
+      mensajes[clave] || t("switchDefaultMsg")
     );
     if (!confirmado) {
       return;
@@ -1735,7 +2239,7 @@
     for (const card of [cardMotorTts, cardMotorQwenStd, cardMotorQwenFast]) {
       if (card) card.disabled = true;
     }
-    mostrarDiagFeedback("Cambiando motor...");
+    mostrarDiagFeedback(t("switchFeedback"));
 
     try {
       if (qwenMotor) {
@@ -1862,6 +2366,123 @@
     }
   }
 
+  let focoAntesDic = null;
+  function renderDiccionario() {
+    if (!listaDiccionario) return;
+    listaDiccionario.innerHTML = "";
+    const entradas = Object.entries(diccionarioReglas || {});
+    const dicListTit = document.getElementById("dic-list-titulo");
+    if (dicListTit) dicListTit.textContent = `${t("dicListTitulo")} (${entradas.length})`;
+    if (btnCfgDiccionario) btnCfgDiccionario.textContent = `${t("btnEditar")} (${entradas.length})`;
+    if (entradas.length === 0) {
+      const li = document.createElement("li");
+      li.className = "empty-state";
+      li.textContent = "Sin reglas configuradas.";
+      listaDiccionario.appendChild(li);
+      return;
+    }
+    for (const [clave, valor] of entradas) {
+      const li = document.createElement("li");
+      li.className = "dict-row";
+      const textoWrap = document.createElement("div");
+      textoWrap.className = "dict-row-text";
+      const keySpan = document.createElement("span");
+      keySpan.className = "dict-row-key";
+      keySpan.textContent = clave;
+      const arrowSpan = document.createElement("span");
+      arrowSpan.className = "dict-arrow";
+      arrowSpan.textContent = "→";
+      const valSpan = document.createElement("span");
+      valSpan.className = "dict-row-val";
+      valSpan.textContent = valor;
+      textoWrap.appendChild(keySpan);
+      textoWrap.appendChild(arrowSpan);
+      textoWrap.appendChild(valSpan);
+
+      const btnDel = document.createElement("button");
+      btnDel.type = "button";
+      btnDel.className = "btn btn-ghost btn-xs";
+      btnDel.textContent = "×";
+      btnDel.setAttribute("aria-label", `Eliminar regla ${clave}`);
+      btnDel.addEventListener("click", async () => {
+        const nuevas = { ...diccionarioReglas };
+        delete nuevas[clave];
+        await guardarDiccionario(nuevas);
+      });
+      li.appendChild(textoWrap);
+      li.appendChild(btnDel);
+      listaDiccionario.appendChild(li);
+    }
+  }
+
+  async function guardarDiccionario(nuevas) {
+    try {
+      const res = await api("/api/diccionario", {
+        method: "PUT",
+        body: JSON.stringify({ reglas: nuevas }),
+      });
+      diccionarioReglas = res.reglas || {};
+      renderDiccionario();
+      if (dicFeedback) dicFeedback.textContent = "Diccionario guardado.";
+    } catch (err) {
+      if (dicFeedback) dicFeedback.textContent = err.message;
+    }
+  }
+
+  function abrirModalDiccionario() {
+    if (!modalDiccionario) return;
+    cerrarModalConfig();
+    focoAntesDic = btnConfig || document.activeElement;
+    if (dicFeedback) dicFeedback.textContent = "";
+    renderDiccionario();
+    modalDiccionario.classList.remove("hidden");
+    if (inputDicClave) inputDicClave.focus();
+  }
+
+  function cerrarModalDiccionario() {
+    if (!modalDiccionario) return;
+    modalDiccionario.classList.add("hidden");
+    if (focoAntesDic && typeof focoAntesDic.focus === "function") {
+      focoAntesDic.focus();
+      focoAntesDic = null;
+    }
+  }
+
+  if (btnCfgDiccionario) btnCfgDiccionario.addEventListener("click", abrirModalDiccionario);
+  if (btnDicCerrar) btnDicCerrar.addEventListener("click", cerrarModalDiccionario);
+  if (modalDiccionario) {
+    modalDiccionario.addEventListener("click", (ev) => {
+      if (ev.target === modalDiccionario) cerrarModalDiccionario();
+    });
+  }
+  if (btnDicAgregar) {
+    btnDicAgregar.addEventListener("click", async () => {
+      const clave = (inputDicClave ? inputDicClave.value : "").trim().toLowerCase();
+      const valor = (inputDicValor ? inputDicValor.value : "").trim();
+      if (!clave || !valor) {
+        if (dicFeedback) dicFeedback.textContent = "Completa ambos campos.";
+        return;
+      }
+      const nuevas = { ...diccionarioReglas, [clave]: valor };
+      await guardarDiccionario(nuevas);
+      if (inputDicClave) inputDicClave.value = "";
+      if (inputDicValor) inputDicValor.value = "";
+      if (inputDicClave) inputDicClave.focus();
+    });
+  }
+  if (btnDicRestablecer) {
+    btnDicRestablecer.addEventListener("click", async () => {
+      try {
+        const res = await api("/api/diccionario/restablecer", { method: "POST" });
+        diccionarioReglas = res.reglas || {};
+        renderDiccionario();
+        if (dicFeedback) dicFeedback.textContent = "Reglas predeterminadas restauradas.";
+      } catch (err) {
+        if (dicFeedback) dicFeedback.textContent = err.message;
+      }
+    });
+  }
+
   if (btnMinimizar) btnMinimizar.addEventListener("click", minimizarVentana);
   if (btnCfgMinimizar) {
     btnCfgMinimizar.addEventListener("click", () => {
@@ -1916,7 +2537,7 @@
       try {
         const res = await api("/api/cache/limpiar", { method: "POST" });
         if (cfgFeedback) {
-          cfgFeedback.textContent = `Caché limpiada (${res.eliminados || 0} archivos eliminados).`;
+          cfgFeedback.textContent = t("cacheClearedMsg").replace("{n}", String(res.eliminados || 0));
           cfgFeedback.classList.remove("error", "hidden");
         }
       } catch (err) {
@@ -1937,9 +2558,9 @@
   if (btnCerrarApp) {
     btnCerrarApp.addEventListener("click", async () => {
       const ok = await confirmarCambioMotor(
-        "¿Cerrar VozChat?",
-        "Se detendrá el puente de voz y se cerrará la aplicación.",
-        "Sí, cerrar",
+        t("closeAppTitle"),
+        t("closeAppMsg"),
+        t("closeAppBtn"),
         true
       );
       if (!ok) return;
@@ -1967,6 +2588,15 @@
         return;
       }
       atraparFocoEnModal(modalAyuda, ev);
+      return;
+    }
+    if (modalDiccionario && !modalDiccionario.classList.contains("hidden")) {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        cerrarModalDiccionario();
+        return;
+      }
+      atraparFocoEnModal(modalDiccionario, ev);
       return;
     }
     if (
