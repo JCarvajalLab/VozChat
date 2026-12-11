@@ -1,5 +1,5 @@
 #define MyAppName "VozChat"
-#define MyAppVersion "1.3.0"
+#define MyAppVersion "1.4.0"
 #define MyAppPublisher "JCarvajalLab"
 #define MyAppURL "https://github.com/JCarvajalLab/VozChat"
 #define MyAppExeName "VozChat.exe"
@@ -39,6 +39,7 @@ Name: "instalarqwen"; Description: "Instalar clonacion de voz Qwen3-TTS ahora (s
 [Files]
 Source: "..\dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\instalar_qwen.bat"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\.tools\uv.exe"; DestDir: "{app}\.tools"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 

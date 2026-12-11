@@ -18,7 +18,7 @@ echo.
 
 if "%MODO_AUTO%"=="0" pause
 
-where python >nul 2>&1
+python -c "import sys, venv" >nul 2>&1
 if not errorlevel 1 (
     echo [1/4] Usando Python del sistema...
     python -m venv .venv-qwen
