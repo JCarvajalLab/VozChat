@@ -86,24 +86,45 @@ def sintetizar_pcm(
     return decodificar_mp3(mp3_bytes)
 
 
-async def listar_voces_espanol_async() -> list[dict[str, str]]:
-    """Lista las voces en español disponibles en Edge TTS."""
+def filtrar_voces(
+    voces: list[dict[str, object]],
+    filtro: str = "es",
+) -> list[dict[str, object]]:
+    """Filtra un catálogo de voces de Edge TTS por idioma, multilingual o todas."""
+    clave = (filtro or "es").strip().lower()
+    if clave in ("todos", "all"):
+        return list(voces)
+    if clave == "multilingual":
+        return [v for v in voces if bool(v.get("multilingue"))]
+    prefijo = f"{clave}-"
+    return [v for v in voces if str(v.get("idioma", "")).lower().startswith(prefijo)]
+
+
+async def listar_voces_async(filtro: str = "es") -> list[dict[str, object]]:
+    """Lista las voces disponibles en Edge TTS según el filtro indicado."""
     voces = await edge_tts.list_voices()
-    resultado: list[dict[str, str]] = []
+    catalogo: list[dict[str, object]] = []
     for voz in voces:
+        nombre = str(voz.get("ShortName", ""))
         idioma = str(voz.get("Locale", ""))
-        if idioma.lower().startswith("es-"):
-            resultado.append(
-                {
-                    "nombre": str(voz.get("ShortName", "")),
-                    "genero": str(voz.get("Gender", "")),
-                    "idioma": idioma,
-                }
-            )
-    return sorted(resultado, key=lambda item: item["nombre"])
+        catalogo.append(
+            {
+                "nombre": nombre,
+                "genero": str(voz.get("Gender", "")),
+                "idioma": idioma,
+                "multilingue": "multilingual" in nombre.lower(),
+            }
+        )
+    filtradas = filtrar_voces(catalogo, filtro=filtro)
+    return sorted(filtradas, key=lambda item: str(item["nombre"]))
 
 
-def listar_voces_espanol() -> list[dict[str, str]]:
+async def listar_voces_espanol_async() -> list[dict[str, object]]:
+    """Lista las voces en español disponibles en Edge TTS."""
+    return await listar_voces_async(filtro="es")
+
+
+def listar_voces_espanol() -> list[dict[str, object]]:
     """Versión síncrona para listar voces en español de Edge TTS."""
     return asyncio.run(listar_voces_espanol_async())
 

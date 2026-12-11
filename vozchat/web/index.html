@@ -6,7 +6,7 @@
   <meta name="vozchat-token" content="__VOZCHAT_TOKEN__">
   <title>VozChat — Habla por VB-Cable</title>
   <link rel="icon" type="image/png" href="/static/logo.png">
-  <link rel="stylesheet" href="/static/styles.css?v=ux6">
+  <link rel="stylesheet" href="/static/styles.css?v=1.4.2">
 </head>
 <body>
   <div class="app-shell">
@@ -206,7 +206,18 @@
 
             <!-- Voz base (visible en TTS; oculta en Qwen3) -->
             <div id="grupo-voz-base" class="control-group control-wide">
-              <label for="select-voz">Voz base</label>
+              <div class="voice-label-row">
+                <label id="lbl-voz-base" for="select-voz">Voz base</label>
+                <select id="select-filtro-voces" class="voice-filter-select" aria-label="Idioma de voces">
+                  <option value="es" selected>Español</option>
+                  <option value="en">English</option>
+                  <option value="multilingual">Multilingual</option>
+                  <option value="ja">日本語</option>
+                  <option value="pt">Português</option>
+                  <option value="fr">Français</option>
+                  <option value="todos">Todos</option>
+                </select>
+              </div>
               <select id="select-voz"></select>
             </div>
 
@@ -409,8 +420,27 @@
 
         <div class="cfg-row">
           <div class="cfg-info">
-            <span class="cfg-label">Atajo global</span>
-            <span class="cfg-desc">Enfoca VozChat desde cualquier juego o app</span>
+            <label id="lbl-cfg-idioma" for="select-idioma" class="cfg-label">Idioma / Language</label>
+            <span id="desc-cfg-idioma" class="cfg-desc">Cambia el idioma principal de la interfaz</span>
+          </div>
+          <select id="select-idioma" class="cfg-select">
+            <option value="es" selected>Español</option>
+            <option value="en">English</option>
+          </select>
+        </div>
+
+        <div class="cfg-row">
+          <div class="cfg-info">
+            <span id="lbl-cfg-diccionario" class="cfg-label">Diccionario de pronunciación</span>
+            <span id="desc-cfg-diccionario" class="cfg-desc">Reemplaza abreviaturas o apodos antes de hablar</span>
+          </div>
+          <button id="btn-cfg-diccionario" class="btn btn-secondary btn-xs" type="button">Editar</button>
+        </div>
+
+        <div class="cfg-row">
+          <div class="cfg-info">
+            <span id="lbl-cfg-atajo" class="cfg-label">Atajo global</span>
+            <span id="desc-cfg-atajo" class="cfg-desc">Enfoca VozChat desde cualquier juego o app</span>
           </div>
           <span id="badge-atajo" class="shortcut-badge">Ctrl+Shift+Espacio</span>
         </div>
@@ -471,6 +501,36 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=ux6"></script>
+  <div
+    id="modal-diccionario"
+    class="modal-backdrop hidden"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="modal-dic-titulo"
+  >
+    <div class="modal-card modal-config-card">
+      <div class="modal-header-row">
+        <h2 id="modal-dic-titulo" class="modal-title">Diccionario de pronunciación</h2>
+        <button id="btn-dic-cerrar" class="btn btn-ghost btn-xs" type="button">Cerrar</button>
+      </div>
+      <p id="modal-dic-desc" class="hint">Palabras clave que se reemplazan automáticamente al hablar (sin alterar tu historial).</p>
+      <div class="dict-form">
+        <label for="input-dic-clave" class="sr-only">Palabra o abreviatura</label>
+        <input id="input-dic-clave" type="text" maxlength="40" placeholder="Ej. gg, wtf, nick">
+        <span class="dict-arrow" aria-hidden="true">→</span>
+        <label for="input-dic-valor" class="sr-only">Cómo se pronuncia</label>
+        <input id="input-dic-valor" type="text" maxlength="80" placeholder="Ej. yiyi, what the fuck">
+        <button id="btn-dic-agregar" class="btn btn-primary btn-xs" type="button">Agregar</button>
+      </div>
+      <p id="dic-list-titulo" class="cfg-section-title">Reglas activas (0)</p>
+      <ul id="lista-diccionario" class="dict-list"></ul>
+      <div class="modal-actions modal-actions-split">
+        <button id="btn-dic-restablecer" class="btn btn-ghost btn-xs" type="button">Restablecer</button>
+        <span id="dic-feedback" class="diag-msg"></span>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=1.4.2"></script>
 </body>
 </html>

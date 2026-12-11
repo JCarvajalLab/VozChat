@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -48,6 +49,12 @@ from vozchat.cache import CacheAudio
 from vozchat.cola import ColaMensajes, ElementoCola
 from vozchat.config import Configuracion, LimitadorTasa, validar_texto
 from vozchat.diagnostico import URL_DESCARGA_VBCABLE, ejecutar_diagnostico
+from vozchat.diccionario import (
+    REGLAS_POR_DEFECTO,
+    aplicar_diccionario,
+    cargar_diccionario,
+    guardar_diccionario,
+)
 from vozchat.frases import FRASES_POR_DEFECTO, cargar_frases_rapidas, guardar_frases_rapidas
 from vozchat.ortografia import sugerir_correcciones
 from vozchat.rutas import (
@@ -62,6 +69,8 @@ from vozchat.tts.edge import (
     AudioGenerado,
     ErrorTTS,
     decodificar_mp3,
+    filtrar_voces,
+    listar_voces_async,
     listar_voces_espanol_async,
     sintetizar_mp3_async,
     verificar_edge_tts_async,
@@ -113,8 +122,12 @@ class EstadoServidor:
     hablar_epoch: int = 0
     sintesis_en_curso: bool = False
     sintesis_motor_activo: str = "tts"
+    idioma_ui: Literal["es", "en"] = "es"
+    filtro_voces: str = "es"
     cache_dir: Path | None = field(default_factory=carpeta_cache)
     frases_path: Path = field(default_factory=lambda: carpeta_cache() / "frases_rapidas.json")
+    diccionario_path: Path = field(default_factory=lambda: carpeta_cache() / "diccionario.json")
+    preferencias_path: Path = field(default_factory=lambda: carpeta_cache() / "preferencias.json")
     voces_dir: Path = field(default_factory=carpeta_voces)
     qwen_dir: Path = field(default_factory=carpeta_qwen)
     on_top_callback: Callable[[bool], None] | None = None
@@ -134,9 +147,11 @@ class EstadoServidor:
     qwen_install_proc: subprocess.Popen[bytes] | None = field(default=None, repr=False)
     qwen_install_cancelada: threading.Event = field(default_factory=threading.Event, repr=False)
     historial: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=30))
-    voces_cache: list[dict[str, str]] | None = None
+    voces_cache: list[dict[str, object]] | None = None
+    voces_globales_cache: list[dict[str, object]] | None = None
     actualizacion_cache: dict[str, object] | None = None
     frases_rapidas: list[str] = field(init=False)
+    diccionario: dict[str, str] = field(init=False)
     limitador: LimitadorTasa = field(init=False)
     cache: CacheAudio = field(init=False)
     mezclador: MezcladorMicrofono = field(init=False)
@@ -151,6 +166,8 @@ class EstadoServidor:
             directorio=self.cache_dir,
         )
         self.frases_rapidas = cargar_frases_rapidas(self.frases_path)
+        self.diccionario = cargar_diccionario(self.diccionario_path)
+        self._cargar_preferencias()
         self.mezclador = MezcladorMicrofono()
         self.cola = ColaMensajes(
             al_error=lambda exc: print(f"[VozChat audio] {exc}", flush=True),
@@ -164,6 +181,38 @@ class EstadoServidor:
                     self.salida_id = cable.indice
             except Exception:  # noqa: BLE001
                 self.salida_id = None
+
+    def _cargar_preferencias(self) -> None:
+        if not self.preferencias_path.exists():
+            return
+        try:
+            datos = json.loads(self.preferencias_path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            return
+        if isinstance(datos, dict):
+            idioma = datos.get("idioma_ui")
+            if idioma in ("es", "en"):
+                self.idioma_ui = idioma
+            filtro = datos.get("filtro_voces")
+            if isinstance(filtro, str) and filtro.strip():
+                self.filtro_voces = filtro.strip().lower()
+
+    def guardar_preferencias(self) -> None:
+        try:
+            self.preferencias_path.parent.mkdir(parents=True, exist_ok=True)
+            self.preferencias_path.write_text(
+                json.dumps(
+                    {
+                        "idioma_ui": self.idioma_ui,
+                        "filtro_voces": self.filtro_voces,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
 
 
 class SolicitudHablar(BaseModel):
@@ -188,10 +237,16 @@ class SolicitudConfig(BaseModel):
     voz_qwen: str | None = None
     desactivar_qwen: bool = False
     qwen_motor: Literal["faster", "standard"] | None = None
+    idioma_ui: Literal["es", "en"] | None = None
+    filtro_voces: str | None = None
 
 
 class SolicitudFrases(BaseModel):
     frases: list[str] = Field(..., max_length=20)
+
+
+class SolicitudDiccionario(BaseModel):
+    reglas: dict[str, str] = Field(default_factory=dict)
 
 
 class SolicitudModoMotor(BaseModel):
@@ -205,6 +260,71 @@ class SolicitudTextoQwen(BaseModel):
 
 class SolicitudOrtografia(BaseModel):
     texto: str = Field(default="", max_length=2000)
+
+
+def _buscar_python_real() -> str | None:
+    """Devuelve un ejecutable real de Python (evitando el alias WindowsApps de Microsoft Store)."""
+    if not getattr(sys, "frozen", False):
+        return sys.executable
+
+    candidatos: list[str] = []
+
+    py_launcher = shutil.which("py")
+    if py_launcher:
+        for flag in ("-3.11", "-3"):
+            try:
+                res = subprocess.run(
+                    [py_launcher, flag, "-c", "import sys; print(sys.executable)"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                    creationflags=_SUBPROCESS_FLAGS,
+                )
+                if res.returncode == 0 and res.stdout.strip():
+                    candidatos.append(res.stdout.strip().splitlines()[0])
+            except Exception:  # noqa: BLE001
+                pass
+
+    for carpeta in os.environ.get("PATH", "").split(os.pathsep):
+        carpeta = carpeta.strip().strip('"')
+        if not carpeta or "windowsapps" in carpeta.lower():
+            continue
+        for nombre in ("python.exe", "python3.11.exe", "python3.exe", "python"):
+            ruta = Path(carpeta) / nombre
+            if ruta.is_file():
+                candidatos.append(str(ruta))
+
+    local_app = os.environ.get("LOCALAPPDATA", "")
+    for ver in ("Python311", "Python312", "Python310", "Python313"):
+        if local_app:
+            candidatos.append(str(Path(local_app) / "Programs" / "Python" / ver / "python.exe"))
+        candidatos.append(f"C:/Program Files/{ver}/python.exe")
+        candidatos.append(f"C:/{ver}/python.exe")
+
+    vistos: set[str] = set()
+    for cand in candidatos:
+        norm = os.path.normcase(os.path.abspath(cand))
+        if norm in vistos or "windowsapps" in norm:
+            continue
+        vistos.add(norm)
+        if not Path(cand).is_file():
+            continue
+        try:
+            res = subprocess.run(
+                [cand, "-c", "import sys, venv"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+                creationflags=_SUBPROCESS_FLAGS,
+            )
+            if res.returncode == 0:
+                return cand
+        except Exception:  # noqa: BLE001
+            continue
+
+    return None
 
 
 def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
@@ -292,6 +412,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             qwen_info=qwen_info,
             microfono_nombre=micro_activo.nombre if micro_activo else None,
             microfono_silenciado=estado_actual.microfono_silenciado,
+            idioma=estado_actual.idioma_ui,
         )
 
         return {
@@ -311,6 +432,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "voz_qwen": estado_actual.voz_qwen,
                 "siempre_visible": estado_actual.siempre_visible,
                 "atajo_activo": estado_actual.atajo_activo,
+                "idioma_ui": estado_actual.idioma_ui,
+                "filtro_voces": estado_actual.filtro_voces,
                 "max_text_length": estado_actual.config.max_text_length,
             },
             "qwen": qwen_info,
@@ -319,6 +442,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "reproduciendo": estado_actual.cola.esta_reproduciendo(),
             },
             "frases_rapidas": list(estado_actual.frases_rapidas),
+            "diccionario": dict(estado_actual.diccionario),
             "dispositivos": [
                 {
                     "indice": d.indice,
@@ -362,16 +486,31 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         }
 
     @app.get("/api/voces", dependencies=[Depends(verificar_token)])
-    async def obtener_voces() -> dict[str, object]:
-        if estado_actual.voces_cache is None:
+    async def obtener_voces(filtro: str | None = None) -> dict[str, object]:
+        clave_filtro = (filtro if filtro is not None else estado_actual.filtro_voces or "es").strip().lower()
+        if clave_filtro in ("", "es"):
+            if estado_actual.voces_cache is None:
+                try:
+                    estado_actual.voces_cache = await listar_voces_espanol_async()
+                except Exception as exc:  # noqa: BLE001
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail=f"No se pudieron obtener las voces: {exc}",
+                    ) from exc
+            return {"voces": estado_actual.voces_cache, "filtro": "es"}
+
+        if estado_actual.voces_globales_cache is None:
             try:
-                estado_actual.voces_cache = await listar_voces_espanol_async()
+                estado_actual.voces_globales_cache = await listar_voces_async("todos")
             except Exception as exc:  # noqa: BLE001
                 raise HTTPException(
                     status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                     detail=f"No se pudieron obtener las voces: {exc}",
                 ) from exc
-        return {"voces": estado_actual.voces_cache}
+        return {
+            "voces": filtrar_voces(estado_actual.voces_globales_cache, clave_filtro),
+            "filtro": clave_filtro,
+        }
 
     async def _sintetizar_con_respaldo(
         texto_limpio: str,
@@ -396,12 +535,13 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             if qwen_cache is not None and calcular_nivel_audio(qwen_cache.muestras) >= 0.01:
                 return qwen_cache, "qwen", True
             try:
+                idioma_qwen = "English" if estado_actual.idioma_ui == "en" else "Spanish"
                 audio_qwen = await to_thread.run_sync(
                     sintetizar_qwen,
                     texto_limpio,
                     voz_qwen,
                     estado_actual.voces_dir,
-                    "Spanish",
+                    idioma_qwen,
                     estado_actual.qwen_motor,
                 )
             except ErrorTTS as exc_qwen:
@@ -520,9 +660,10 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
         estado_actual.hablar_epoch += 1
         mi_epoch = estado_actual.hablar_epoch
+        texto_sintesis = aplicar_diccionario(texto_limpio, estado_actual.diccionario)
 
         nivel, pendientes, motor, desde_cache, tiempo_s, cancelado = await _sintetizar_y_reproducir(
-            texto_limpio, voz, velocidad, volumen, epoch=mi_epoch
+            texto_sintesis, voz, velocidad, volumen, epoch=mi_epoch
         )
         if cancelado:
             return {
@@ -684,6 +825,18 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             if estado_actual.voz_qwen:
                 estado_actual.modo_motor = "qwen"
 
+        prefs_cambiadas = False
+        if body.idioma_ui is not None and body.idioma_ui != estado_actual.idioma_ui:
+            estado_actual.idioma_ui = body.idioma_ui
+            prefs_cambiadas = True
+        if body.filtro_voces is not None:
+            nuevo_filtro = body.filtro_voces.strip().lower() or "es"
+            if nuevo_filtro != estado_actual.filtro_voces:
+                estado_actual.filtro_voces = nuevo_filtro
+                prefs_cambiadas = True
+        if prefs_cambiadas:
+            estado_actual.guardar_preferencias()
+
         return {
             "ok": True,
             "config": {
@@ -699,6 +852,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "qwen_motor": estado_actual.qwen_motor,
                 "voz_qwen": estado_actual.voz_qwen,
                 "siempre_visible": estado_actual.siempre_visible,
+                "idioma_ui": estado_actual.idioma_ui,
+                "filtro_voces": estado_actual.filtro_voces,
             },
         }
 
@@ -756,6 +911,24 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             estado_actual.frases_path, list(FRASES_POR_DEFECTO)
         )
         return {"ok": True, "frases": list(estado_actual.frases_rapidas)}
+
+    @app.get("/api/diccionario", dependencies=[Depends(verificar_token)])
+    async def api_obtener_diccionario() -> dict[str, dict[str, str]]:
+        return {"reglas": dict(estado_actual.diccionario)}
+
+    @app.put("/api/diccionario", dependencies=[Depends(verificar_token)])
+    async def api_guardar_diccionario(body: SolicitudDiccionario) -> dict[str, object]:
+        estado_actual.diccionario = guardar_diccionario(
+            estado_actual.diccionario_path, body.reglas
+        )
+        return {"ok": True, "reglas": dict(estado_actual.diccionario)}
+
+    @app.post("/api/diccionario/restablecer", dependencies=[Depends(verificar_token)])
+    async def api_restablecer_diccionario() -> dict[str, object]:
+        estado_actual.diccionario = guardar_diccionario(
+            estado_actual.diccionario_path, dict(REGLAS_POR_DEFECTO)
+        )
+        return {"ok": True, "reglas": dict(estado_actual.diccionario)}
 
     @app.post("/api/ortografia", dependencies=[Depends(verificar_token)])
     async def api_ortografia(body: SolicitudOrtografia) -> dict[str, object]:
@@ -1071,15 +1244,61 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         except Exception:  # noqa: BLE001
             pass
 
+    def _obtener_uv_exe() -> Path | None:
+        local_uv = estado_actual.qwen_dir.parent / ".tools" / "uv.exe"
+        if local_uv.is_file():
+            return local_uv
+        en_path = shutil.which("uv")
+        if en_path:
+            return Path(en_path)
+        try:
+            import io
+            import urllib.request
+            import zipfile
+
+            en = estado_actual.idioma_ui == "en"
+            estado_actual.qwen_progreso = {
+                "activo": True,
+                "porcentaje": 3,
+                "mensaje": (
+                    "Downloading portable Python 3.11 manager (uv)..."
+                    if en
+                    else "Descargando gestor Python 3.11 portátil (uv)..."
+                ),
+                "error": None,
+            }
+            local_uv.parent.mkdir(parents=True, exist_ok=True)
+            url_uv = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip"
+            with urllib.request.urlopen(url_uv, timeout=30) as resp:  # noqa: S310
+                datos = resp.read()
+            if estado_actual.qwen_install_cancelada.is_set():
+                return None
+            with zipfile.ZipFile(io.BytesIO(datos)) as zf:
+                for miembro in zf.namelist():
+                    if miembro.lower().endswith("uv.exe"):
+                        local_uv.write_bytes(zf.read(miembro))
+                        return local_uv
+        except Exception:  # noqa: BLE001
+            return None
+        return None
+
     def _instalar_qwen_worker() -> None:
         qwen_dir = estado_actual.qwen_dir
-        python_sys = sys.executable if not getattr(sys, "frozen", False) else shutil.which("python")
-        if not python_sys:
+        python_sys = _buscar_python_real()
+        uv_exe = None if python_sys else _obtener_uv_exe()
+        if not python_sys and not uv_exe:
+            en = estado_actual.idioma_ui == "en"
             estado_actual.qwen_progreso = {
                 "activo": False,
                 "porcentaje": 0,
                 "mensaje": "",
-                "error": "No se encontró Python 3.11 en el sistema para crear .venv-qwen.",
+                "error": (
+                    "Python 3.11 was not found and portable uv could not be downloaded. "
+                    "Install Python 3.11 from python.org/downloads (check 'Add Python to PATH') and try again."
+                    if en
+                    else "No se encontró Python 3.11 ni se pudo descargar el gestor portátil uv. "
+                    "Instala Python 3.11 desde python.org/downloads (marca 'Add Python to PATH') e inténtalo de nuevo."
+                ),
             }
             return
 
@@ -1088,12 +1307,17 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             qwen_dir.mkdir(parents=True, exist_ok=True)
             marcador.write_text("1", encoding="utf-8")
 
+            cmd_venv = (
+                [python_sys, "-m", "venv", str(qwen_dir)]
+                if python_sys
+                else [str(uv_exe), "venv", "--python", "3.11", str(qwen_dir), "--seed"]
+            )
             _ejecutar_paso_qwen(
-                [python_sys, "-m", "venv", str(qwen_dir)],
+                cmd_venv,
                 5,
                 20,
-                "Creando entorno aislado .venv-qwen...",
-                duracion_est_s=6.0,
+                "Creando entorno aislado Python 3.11 (.venv-qwen)...",
+                duracion_est_s=10.0 if uv_exe else 6.0,
             )
             py_qwen = str(qwen_dir / "Scripts" / "python.exe")
             pip_qwen = str(qwen_dir / "Scripts" / "pip.exe")
