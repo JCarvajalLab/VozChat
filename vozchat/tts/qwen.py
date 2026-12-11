@@ -152,6 +152,37 @@ def _detectar_gpu_no_nvidia() -> str | None:
     return (prioridad[0] if prioridad else nombres[0]) if nombres else None
 
 
+def formatear_mensaje_gpu(gpu: dict[str, object] | None, idioma: str = "es") -> str:
+    """Devuelve el mensaje de recomendación de GPU localizado en 'es' o 'en'."""
+    if not gpu:
+        return ""
+    en = idioma == "en"
+    disponible = bool(gpu.get("disponible", False))
+    nombre = str(gpu.get("nombre") or "").strip()
+    if not disponible:
+        if nombre:
+            return (
+                f"{nombre} (not compatible: Qwen3 requires NVIDIA CUDA) — Use the TTS tab"
+                if en
+                else f"{nombre} (no compatible: Qwen3 requiere NVIDIA CUDA) — Usa la pestaña TTS"
+            )
+        return (
+            "No NVIDIA CUDA GPU detected — Recommended: TTS tab (Edge-TTS / Piper)"
+            if en
+            else "Sin GPU NVIDIA CUDA detectada — Recomendado: pestaña TTS (Edge-TTS / Piper)"
+        )
+
+    vram_gb = float(gpu.get("vram_gb") or 0.0)
+    rec = str(gpu.get("recomendacion") or "tts")
+    if rec == "faster":
+        sufijo = "Recommended: Qwen3 Fast (CUDA Graphs)" if en else "Recomendado: Qwen3 rápido (CUDA Graphs)"
+    elif rec == "standard":
+        sufijo = "Recommended: Qwen3 Standard (less VRAM)" if en else "Recomendado: Qwen3 estándar (menor VRAM)"
+    else:
+        sufijo = "Recommended: Edge-TTS / Piper (VRAM < 4 GB)" if en else "Recomendado: Edge-TTS / Piper (VRAM < 4 GB)"
+    return f"{nombre} ({vram_gb:.1f} GB VRAM) — {sufijo}"
+
+
 def detectar_gpu_vram(forzar: bool = False) -> dict[str, object]:
     """Detecta GPU NVIDIA y VRAM vía nvidia-smi para recomendar el mejor modo."""
     global _GPU_CACHE  # noqa: PLW0603

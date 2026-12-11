@@ -35,6 +35,7 @@ voces/*
 *.log
 dist/
 build/
+.tools/
 *.spec
 !VozChat.spec
 
