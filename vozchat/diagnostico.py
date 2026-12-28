@@ -35,6 +35,7 @@ def ejecutar_diagnostico(
     qwen_info: dict[str, object] | None = None,
     microfono_nombre: str | None = None,
     microfono_silenciado: bool = False,
+    dictado_info: dict[str, object] | None = None,
     idioma: str = "es",
 ) -> dict[str, object]:
     """Evalúa el estado de VB-Cable, salida, motor de voz y monitoreo."""
@@ -270,6 +271,37 @@ def ejecutar_diagnostico(
                 ),
                 accion="descargar_qwen_bat",
                 url="/api/qwen/descargar-instalador",
+            )
+        )
+
+    info_dictado = dictado_info or {}
+    dictado_ok = bool(info_dictado.get("disponible", False))
+    dictado_ruta = str(info_dictado.get("ruta_instalacion", ".venv-whisper"))
+    dictado_modelo = str(info_dictado.get("modelo", "small"))
+    if dictado_ok:
+        items.append(
+            ItemDiagnostico(
+                id="dictado",
+                titulo=tx("Dictado por voz (Whisper)", "Voice dictation (Whisper)"),
+                estado="verde",
+                mensaje=tx(
+                    f"Listo (modelo {dictado_modelo} · CPU int8). Carpeta: {dictado_ruta}",
+                    f"Ready ({dictado_modelo} model · CPU int8). Folder: {dictado_ruta}",
+                ),
+                accion="desinstalar_dictado",
+            )
+        )
+    else:
+        items.append(
+            ItemDiagnostico(
+                id="dictado",
+                titulo=tx("Dictado por voz (Whisper)", "Voice dictation (Whisper)"),
+                estado="amarillo",
+                mensaje=tx(
+                    f"No instalado (opcional, ~300 MB en CPU). Se instalará en: {dictado_ruta}",
+                    f"Not installed (optional, ~300 MB on CPU). Will install at: {dictado_ruta}",
+                ),
+                accion="instalar_dictado",
             )
         )
 

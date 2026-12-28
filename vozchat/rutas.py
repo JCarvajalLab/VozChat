@@ -51,3 +51,13 @@ def carpeta_qwen() -> Path:
 def ruta_worker_qwen() -> Path:
     """Ruta del script worker de Qwen3-TTS accesible tanto en código fuente como en .exe."""
     return directorio_recursos() / "vozchat" / "tts" / "_qwen_worker.py"
+
+
+def carpeta_whisper() -> Path:
+    """Ruta del entorno aislado opcional de dictado por voz (.venv-whisper)."""
+    return directorio_datos() / ".venv-whisper"
+
+
+def ruta_worker_whisper() -> Path:
+    """Ruta del script worker de faster-whisper accesible tanto en código fuente como en .exe."""
+    return directorio_recursos() / "vozchat" / "audio" / "_whisper_worker.py"

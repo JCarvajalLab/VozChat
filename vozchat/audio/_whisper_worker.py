@@ -1,0 +1,106 @@
+"""Worker persistente aislado para dictado por voz con faster-whisper (CPU int8)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+
+def _emitir(payload: dict[str, object]) -> None:
+    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _cargar_modelo(nombre: str, device: str = "cpu", compute_type: str = "int8"):
+    from faster_whisper import WhisperModel
+
+    return WhisperModel(nombre, device=device, compute_type=compute_type)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Worker de dictado faster-whisper para VozChat")
+    parser.add_argument("--modelo", default="small")
+    parser.add_argument("--device", default="cpu")
+    parser.add_argument("--compute-type", default="int8")
+    parser.add_argument("--preload-only", action="store_true")
+    args = parser.parse_args()
+
+    if args.preload_only:
+        try:
+            _cargar_modelo(args.modelo, device=args.device, compute_type=args.compute_type)
+            _emitir({"ok": True, "modelo": args.modelo})
+            return 0
+        except Exception as exc:  # noqa: BLE001
+            _emitir({"ok": False, "error": str(exc)})
+            return 1
+
+    modelo = None
+    modelo_nombre = args.modelo
+
+    def asegurar_modelo(nombre_req: str | None = None):
+        nonlocal modelo, modelo_nombre
+        objetivo = (nombre_req or modelo_nombre or "small").strip()
+        if modelo is None or objetivo != modelo_nombre:
+            modelo = _cargar_modelo(objetivo, device=args.device, compute_type=args.compute_type)
+            modelo_nombre = objetivo
+        return modelo
+
+    for linea in sys.stdin:
+        linea = linea.strip()
+        if not linea:
+            continue
+        try:
+            req = json.loads(linea)
+        except json.JSONDecodeError as exc:
+            _emitir({"ok": False, "error": f"JSON inválido: {exc}"})
+            continue
+
+        cmd = str(req.get("cmd", "")).strip().lower()
+        if cmd == "ping":
+            _emitir({"ok": True, "modelo_cargado": modelo is not None})
+            continue
+        if cmd == "shutdown":
+            _emitir({"ok": True})
+            return 0
+        if cmd == "preload":
+            try:
+                asegurar_modelo(req.get("modelo"))
+                _emitir({"ok": True, "modelo": modelo_nombre})
+            except Exception as exc:  # noqa: BLE001
+                _emitir({"ok": False, "error": str(exc)})
+            continue
+        if cmd == "transcribe":
+            wav_path = str(req.get("wav_path", "")).strip()
+            if not wav_path or not Path(wav_path).is_file():
+                _emitir({"ok": False, "error": "Archivo de audio temporal no encontrado."})
+                continue
+            idioma_req = req.get("language")
+            idioma = (
+                str(idioma_req).strip().lower()
+                if isinstance(idioma_req, str) and idioma_req.strip().lower() in ("es", "en")
+                else None
+            )
+            try:
+                inst = asegurar_modelo(req.get("modelo"))
+                segmentos, info = inst.transcribe(
+                    wav_path,
+                    language=idioma,
+                    vad_filter=True,
+                    beam_size=1,
+                )
+                texto = " ".join(s.text.strip() for s in segmentos if s.text and s.text.strip()).strip()
+                idioma_det = getattr(info, "language", None)
+                _emitir({"ok": True, "texto": texto, "idioma": idioma_det})
+            except Exception as exc:  # noqa: BLE001
+                _emitir({"ok": False, "error": str(exc)})
+            continue
+
+        _emitir({"ok": False, "error": f"Comando no soportado: {cmd}"})
+
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
