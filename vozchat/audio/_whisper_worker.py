@@ -15,6 +15,13 @@ def _emitir(payload: dict[str, object]) -> None:
     _PROTO_OUT.flush()
 
 
+def _prompt_puntuacion(idioma: str | None) -> str:
+    """Sugiere estilo de puntuación completa (comas, puntos, preguntas y exclamaciones)."""
+    if idioma == "en":
+        return "Hello, how are you? I'm doing well, thanks! Wait, let me tell you something."
+    return "Hola, ¿cómo estás? Bien, gracias. ¡Qué bueno! Escucha, te cuento algo."
+
+
 def _cargar_modelo(nombre: str, device: str = "cpu", compute_type: str = "int8"):
     from faster_whisper import WhisperModel
 
@@ -105,8 +112,9 @@ def main() -> int:
                 segmentos, info = inst.transcribe(
                     wav_path,
                     language=idioma,
+                    initial_prompt=_prompt_puntuacion(idioma),
                     vad_filter=True,
-                    vad_parameters={"min_silence_duration_ms": 500},
+                    vad_parameters={"min_silence_duration_ms": 1200, "speech_pad_ms": 400},
                     beam_size=beam_size,
                     condition_on_previous_text=True,
                 )

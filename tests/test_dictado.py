@@ -80,6 +80,17 @@ def test_worker_emitir_usa_json_ascii_seguro() -> None:
     assert json.loads(crudo)["texto"] == texto_es
 
 
+def test_worker_prompt_puntuacion() -> None:
+    from vozchat.audio._whisper_worker import _prompt_puntuacion
+
+    prompt_es = _prompt_puntuacion("es")
+    assert "¿" in prompt_es and "?" in prompt_es and "," in prompt_es and "." in prompt_es
+    prompt_auto = _prompt_puntuacion(None)
+    assert prompt_auto == prompt_es
+    prompt_en = _prompt_puntuacion("en")
+    assert "?" in prompt_en and "," in prompt_en and "!" in prompt_en
+
+
 def test_normalizar_microfono_bajo() -> None:
     bajo = np.full(1000, 0.02, dtype=np.float32)
     norm = _normalizar_para_whisper(bajo)
