@@ -7,7 +7,9 @@ a = Analysis(
     datas=[
         ("vozchat/web", "vozchat/web"),
         ("vozchat/tts/_qwen_worker.py", "vozchat/tts"),
+        ("vozchat/audio/_whisper_worker.py", "vozchat/audio"),
         ("instalar_qwen.bat", "."),
+        ("instalar_dictado.bat", "."),
     ],
     hiddenimports=[
         "uvicorn.logging",

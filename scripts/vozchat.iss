@@ -1,5 +1,5 @@
 #define MyAppName "VozChat"
-#define MyAppVersion "1.4.0"
+#define MyAppVersion "1.5.0"
 #define MyAppPublisher "JCarvajalLab"
 #define MyAppURL "https://github.com/JCarvajalLab/VozChat"
 #define MyAppExeName "VozChat.exe"
@@ -34,11 +34,13 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "instalarqwen"; Description: "Instalar clonacion de voz Qwen3-TTS ahora (solo GPU NVIDIA, descarga ~4.5 GB)"; GroupDescription: "Componentes opcionales:"; Flags: unchecked
+Name: "instalardictado"; Description: "Instalar dictado por voz offline (faster-whisper CPU, ~300 MB)"; GroupDescription: "Componentes de voz:"
+Name: "instalarqwen"; Description: "Instalar clonacion de voz Qwen3-TTS ahora (solo GPU NVIDIA >= 4 GB VRAM, ~4.5 GB)"; GroupDescription: "Componentes de voz:"; Flags: unchecked
 
 [Files]
 Source: "..\dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\instalar_qwen.bat"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\instalar_dictado.bat"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\.tools\uv.exe"; DestDir: "{app}\.tools"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
@@ -49,19 +51,90 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
+Filename: "{app}\instalar_dictado.bat"; Parameters: "--auto"; WorkingDir: "{app}"; StatusMsg: "Instalando dictado por voz offline (faster-whisper CPU, ~300 MB)..."; Tasks: instalardictado; Flags: waituntilterminated
 Filename: "{app}\instalar_qwen.bat"; Parameters: "--auto"; WorkingDir: "{app}"; StatusMsg: "Instalando Qwen3-TTS y PyTorch CUDA (puede tardar varios minutos)..."; Tasks: instalarqwen; Flags: waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\cache"
 Type: filesandordirs; Name: "{app}\.venv-qwen"
+Type: filesandordirs; Name: "{app}\.venv-whisper"
 Type: filesandordirs; Name: "{app}\.tools"
 
 [Code]
+type
+  TMemoryStatusEx = record
+    dwLength: DWORD;
+    dwMemoryLoad: DWORD;
+    ullTotalPhys: Int64;
+    ullAvailPhys: Int64;
+    ullTotalPageFile: Int64;
+    ullAvailPageFile: Int64;
+    ullTotalVirtual: Int64;
+    ullAvailVirtual: Int64;
+    ullAvailExtendedVirtual: Int64;
+  end;
+
+function GlobalMemoryStatusEx(var lpBuffer: TMemoryStatusEx): Boolean;
+  external 'GlobalMemoryStatusEx@kernel32.dll stdcall';
+
 var
   EsActualizacion: Boolean;
   VersionPrevia: String;
   RutaPrevia: String;
+  RamTotalGB: Double;
+  GpuNvidiaDetectada: Boolean;
+  GpuNombre: String;
+  GpuVramMB: Integer;
+  TareasPreajustadas: Boolean;
+
+function ObtenerRamGB: Double;
+var
+  Mem: TMemoryStatusEx;
+begin
+  Result := 0;
+  Mem.dwLength := SizeOf(Mem);
+  if GlobalMemoryStatusEx(Mem) then
+    Result := Mem.ullTotalPhys / (1024.0 * 1024.0 * 1024.0);
+end;
+
+procedure DetectarGpuNvidia;
+var
+  TempOut: String;
+  CmdArgs: String;
+  ResultCode: Integer;
+  Contenido: AnsiString;
+  Linea: String;
+  ComaPos: Integer;
+  VramStr: String;
+begin
+  GpuNvidiaDetectada := False;
+  GpuNombre := 'No NVIDIA compatible con CUDA detectada';
+  GpuVramMB := 0;
+  TempOut := ExpandConstant('{tmp}\vozchat_gpu.txt');
+  CmdArgs := '/C nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits > "' + TempOut + '" 2>nul';
+  if Exec(ExpandConstant('{cmd}'), CmdArgs, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+  begin
+    if (ResultCode = 0) and LoadStringFromFile(TempOut, Contenido) then
+    begin
+      Linea := Trim(String(Contenido));
+      if Pos(#13, Linea) > 0 then
+        Linea := Copy(Linea, 1, Pos(#13, Linea) - 1);
+      if Pos(#10, Linea) > 0 then
+        Linea := Copy(Linea, 1, Pos(#10, Linea) - 1);
+      ComaPos := Pos(',', Linea);
+      if ComaPos > 0 then
+      begin
+        GpuNombre := Trim(Copy(Linea, 1, ComaPos - 1));
+        VramStr := Trim(Copy(Linea, ComaPos + 1, Length(Linea)));
+        GpuVramMB := StrToIntDef(VramStr, 0);
+        if GpuVramMB > 0 then
+          GpuNvidiaDetectada := True;
+      end;
+    end;
+  end;
+  DeleteFile(TempOut);
+end;
 
 function DetectarInstalacionPrevia: Boolean;
 var
@@ -79,9 +152,36 @@ begin
   end;
 end;
 
+function ResumenHardware: String;
+var
+  RamTxt: String;
+  GpuTxt: String;
+begin
+  if RamTotalGB > 0 then
+    RamTxt := Format('%.1f GB', [RamTotalGB])
+  else
+    RamTxt := 'No detectada';
+
+  if GpuNvidiaDetectada then
+    GpuTxt := GpuNombre + ' (' + Format('%.1f GB VRAM', [GpuVramMB / 1024.0]) + ')'
+  else
+    GpuTxt := GpuNombre;
+
+  Result :=
+    'Equipo detectado: RAM ' + RamTxt + ' · GPU: ' + GpuTxt + #13#10 +
+    'Requisitos mínimos:' + #13#10 +
+    '  • VozChat base (Edge/Piper): 4 GB RAM · ~150 MB disco' + #13#10 +
+    '  • + Dictado Whisper (CPU): 8 GB RAM rec. (4 GB mín.) · +300 MB disco' + #13#10 +
+    '  • + Qwen3-TTS (clonación): 8 GB RAM (16 GB rec.) · GPU NVIDIA >= 4 GB VRAM · +4.5 GB disco';
+end;
+
 procedure InitializeWizard;
 begin
   EsActualizacion := DetectarInstalacionPrevia;
+  RamTotalGB := ObtenerRamGB;
+  DetectarGpuNvidia;
+  TareasPreajustadas := False;
+
   if EsActualizacion then
   begin
     WizardForm.WelcomeLabel1.Caption := 'Actualizar {#MyAppName} a la versión {#MyAppVersion}';
@@ -89,12 +189,52 @@ begin
       'Se detectó una instalación existente de {#MyAppName} (' + VersionPrevia + ') en:' + #13#10 +
       RutaPrevia + #13#10 + #13#10 +
       'Al continuar se actualizará la aplicación conservando tus voces, caché y Qwen3-TTS.' + #13#10 + #13#10 +
-      'Haz clic en Siguiente para continuar.';
+      ResumenHardware;
+  end
+  else
+  begin
+    WizardForm.WelcomeLabel2.Caption :=
+      'Este asistente instalará {#MyAppName} {#MyAppVersion} en tu equipo.' + #13#10 + #13#10 +
+      ResumenHardware;
+  end;
+end;
+
+procedure PreajustarTareasSegunHardware;
+var
+  I: Integer;
+  ItemTxt: String;
+begin
+  if TareasPreajustadas then
+    Exit;
+  TareasPreajustadas := True;
+  for I := 0 to WizardForm.TasksList.Items.Count - 1 do
+  begin
+    ItemTxt := WizardForm.TasksList.Items[I];
+    if Pos('Qwen3-TTS', ItemTxt) > 0 then
+    begin
+      if GpuNvidiaDetectada and (GpuVramMB >= 4096) then
+      begin
+        WizardForm.TasksList.Checked[I] := True;
+        WizardForm.TasksList.Items[I] :=
+          'Instalar clonacion de voz Qwen3-TTS ahora (GPU detectada: ' + GpuNombre + ' ' +
+          Format('%.1f GB VRAM', [GpuVramMB / 1024.0]) + ', ~4.5 GB)';
+      end
+      else
+      begin
+        WizardForm.TasksList.Checked[I] := False;
+        WizardForm.TasksList.Items[I] :=
+          'Instalar clonacion de voz Qwen3-TTS ahora (no recomendada: requiere GPU NVIDIA >= 4 GB VRAM)';
+      end;
+    end;
   end;
 end;
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  if (CurPageID = wpSelectTasks) and (not EsActualizacion) then
+  begin
+    PreajustarTareasSegunHardware;
+  end;
   if EsActualizacion and (CurPageID = wpReady) then
   begin
     WizardForm.ReadyLabel.Caption :=
