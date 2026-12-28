@@ -11,7 +11,7 @@ _PROTO_OUT = sys.stdout
 
 
 def _emitir(payload: dict[str, object]) -> None:
-    _PROTO_OUT.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    _PROTO_OUT.write(json.dumps(payload, ensure_ascii=True) + "\n")
     _PROTO_OUT.flush()
 
 
@@ -24,6 +24,12 @@ def _cargar_modelo(nombre: str, device: str = "cpu", compute_type: str = "int8")
 def main() -> int:
     global _PROTO_OUT
     _PROTO_OUT = sys.stdout
+    for stream in (sys.stdin, _PROTO_OUT):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8")
+            except Exception:  # noqa: BLE001
+                pass
     sys.stdout = sys.stderr
 
     parser = argparse.ArgumentParser(description="Worker de dictado faster-whisper para VozChat")

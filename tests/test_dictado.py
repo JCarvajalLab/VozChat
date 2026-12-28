@@ -59,6 +59,27 @@ def test_enfasis_por_volumen() -> None:
     assert aplicar_enfasis_por_volumen("¡ya voy!", 0.25, 0.95) == "¡ya voy!"
 
 
+def test_worker_emitir_usa_json_ascii_seguro() -> None:
+    import io
+    import json
+
+    from vozchat.audio import _whisper_worker
+
+    buf = io.StringIO()
+    texto_es = "¿Cómo estás? ¡Qué árbol tan rápido, niño!"
+    orig = _whisper_worker._PROTO_OUT
+    try:
+        _whisper_worker._PROTO_OUT = buf
+        _whisper_worker._emitir({"ok": True, "texto": texto_es})
+    finally:
+        _whisper_worker._PROTO_OUT = orig
+
+    crudo = buf.getvalue()
+    # Debe ser ASCII puro (sin bytes 0xe1 que fallen en cp1252) y decodificar idéntico
+    crudo.encode("ascii")
+    assert json.loads(crudo)["texto"] == texto_es
+
+
 def test_normalizar_microfono_bajo() -> None:
     bajo = np.full(1000, 0.02, dtype=np.float32)
     norm = _normalizar_para_whisper(bajo)

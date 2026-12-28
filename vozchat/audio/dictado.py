@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -108,6 +109,7 @@ def _asegurar_worker(whisper_dir: Path) -> subprocess.Popen[str]:
             raise RuntimeError("No se encontró el entorno .venv-whisper instalado.")
         if not worker_script.is_file():
             raise RuntimeError("No se encontró el script _whisper_worker.py.")
+        env = {**os.environ, "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
         proc = subprocess.Popen(
             [str(py_exe), str(worker_script), "--modelo", _MODELO_DEFECTO],
             stdin=subprocess.PIPE,
@@ -116,6 +118,7 @@ def _asegurar_worker(whisper_dir: Path) -> subprocess.Popen[str]:
             text=True,
             encoding="utf-8",
             bufsize=1,
+            env=env,
             creationflags=_SUBPROCESS_FLAGS,
         )
         _WORKER_PROC = proc
@@ -128,7 +131,7 @@ def _enviar_comando_worker(whisper_dir: Path, payload: dict[str, object]) -> dic
     with _WORKER_LOCK:
         if proc.stdin is None or proc.stdout is None or proc.poll() is not None:
             raise RuntimeError("El worker de Whisper se detuvo inesperadamente.")
-        proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+        proc.stdin.write(json.dumps(payload, ensure_ascii=True) + "\n")
         proc.stdin.flush()
         linea = proc.stdout.readline()
     if not linea:
