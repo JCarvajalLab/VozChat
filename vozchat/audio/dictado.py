@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import queue
 import subprocess
 import sys
 import tempfile
@@ -14,19 +13,19 @@ from typing import Any
 
 import numpy as np
 
-from vozchat.audio.reproductor import _obtener_sd, _remuestrear
+from vozchat.audio.reproductor import _obtener_sd
 from vozchat.rutas import carpeta_whisper, ruta_worker_whisper
 
 _SUBPROCESS_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 _SAMPLE_RATE = 16000
-_BLOCKSIZE = 512
-_UMBRAL_VOZ = 0.015
-_PAUSA_SILENCIO_S = 0.9
-_MIN_HABLA_S = 0.35
-_MAX_SEGMENTO_S = 15.0
-_PRE_BUFFER_BLOQUES = 6
-_UMBRAL_RMS_FUERTE = 0.18
-_UMBRAL_PICO_FUERTE = 0.85
+_MIN_DURACION_S = 0.2
+_MAX_DURACION_S = 90.0
+_PICO_SILENCIO = 0.001
+_PICO_NORMALIZAR_MAX = 0.15
+_PICO_OBJETIVO = 0.55
+_GANANCIA_MAX = 12.0
+_UMBRAL_RMS_FUERTE = 0.22
+_UMBRAL_PICO_FUERTE = 0.90
 _MODELO_DEFECTO = "small"
 
 _WORKER_LOCK = threading.Lock()
@@ -124,18 +123,8 @@ def _asegurar_worker(whisper_dir: Path) -> subprocess.Popen[str]:
         return proc
 
 
-def _transcribir_wav_worker(
-    whisper_dir: Path,
-    wav_path: Path,
-    idioma: str | None = None,
-) -> str:
+def _enviar_comando_worker(whisper_dir: Path, payload: dict[str, object]) -> dict[str, object]:
     proc = _asegurar_worker(whisper_dir)
-    payload: dict[str, object] = {
-        "cmd": "transcribe",
-        "wav_path": str(wav_path),
-        "language": idioma if idioma in ("es", "en") else None,
-        "modelo": _MODELO_DEFECTO,
-    }
     with _WORKER_LOCK:
         if proc.stdin is None or proc.stdout is None or proc.poll() is not None:
             raise RuntimeError("El worker de Whisper se detuvo inesperadamente.")
@@ -145,9 +134,52 @@ def _transcribir_wav_worker(
     if not linea:
         raise RuntimeError("El worker de Whisper no devolvió respuesta.")
     resp = json.loads(linea)
-    if not resp.get("ok"):
-        raise RuntimeError(str(resp.get("error") or "Error desconocido en Whisper."))
-    return str(resp.get("texto", "")).strip()
+    if not isinstance(resp, dict):
+        raise RuntimeError("Respuesta inválida del worker de Whisper.")
+    return resp
+
+
+def _precalentar_worker(whisper_dir: Path) -> None:
+    try:
+        _enviar_comando_worker(whisper_dir, {"cmd": "preload", "modelo": _MODELO_DEFECTO})
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _transcribir_wav_worker(
+    whisper_dir: Path,
+    wav_path: Path,
+    idioma: str | None = None,
+) -> str:
+    payload: dict[str, object] = {
+        "cmd": "transcribe",
+        "wav_path": str(wav_path),
+        "language": idioma if idioma in ("es", "en") else None,
+        "modelo": _MODELO_DEFECTO,
+    }
+    ultimo_error: Exception | None = None
+    for intento in range(2):
+        try:
+            resp = _enviar_comando_worker(whisper_dir, payload)
+            if not resp.get("ok"):
+                raise RuntimeError(str(resp.get("error") or "Error desconocido en Whisper."))
+            return str(resp.get("texto", "")).strip()
+        except Exception as exc:  # noqa: BLE001
+            ultimo_error = exc
+            if intento == 0:
+                cerrar_worker_whisper()
+                continue
+    raise RuntimeError(str(ultimo_error or "Error desconocido en Whisper."))
+
+
+def _remuestrear_mono(audio: np.ndarray, orig_hz: int, destino_hz: int) -> np.ndarray:
+    """Remuestrea audio mono 1D usando interpolación lineal de NumPy."""
+    if orig_hz == destino_hz or orig_hz <= 0 or destino_hz <= 0 or len(audio) == 0:
+        return audio
+    nuevo_largo = max(1, int(round(len(audio) * (destino_hz / float(orig_hz)))))
+    x_orig = np.linspace(0.0, 1.0, num=len(audio), endpoint=False)
+    x_nuevo = np.linspace(0.0, 1.0, num=nuevo_largo, endpoint=False)
+    return np.interp(x_nuevo, x_orig, audio).astype(np.float32)
 
 
 def _guardar_wav_mono16(ruta: Path, audio: np.ndarray, frecuencia: int = _SAMPLE_RATE) -> None:
@@ -158,6 +190,17 @@ def _guardar_wav_mono16(ruta: Path, audio: np.ndarray, frecuencia: int = _SAMPLE
         wf.setsampwidth(2)
         wf.setframerate(frecuencia)
         wf.writeframes(pcm16.tobytes())
+
+
+def _normalizar_para_whisper(audio: np.ndarray) -> np.ndarray:
+    """Amplifica suavemente micrófonos bajos para mejorar la detección de voz."""
+    if len(audio) == 0:
+        return audio
+    pico = float(np.max(np.abs(audio)))
+    if pico <= _PICO_SILENCIO or pico >= _PICO_NORMALIZAR_MAX:
+        return audio
+    ganancia = min(_GANANCIA_MAX, _PICO_OBJETIVO / pico)
+    return np.clip(audio * ganancia, -1.0, 1.0).astype(np.float32)
 
 
 def aplicar_enfasis_por_volumen(texto: str, rms: float, pico: float) -> str:
@@ -177,8 +220,19 @@ def aplicar_enfasis_por_volumen(texto: str, rms: float, pico: float) -> str:
     return f"¡{base}!"
 
 
+def _consultar_frecuencia_entrada(audio_sd: Any, microfono_id: int | None) -> int:
+    try:
+        info = audio_sd.query_devices(microfono_id, "input")
+        hz = int(float(info.get("default_samplerate", _SAMPLE_RATE)))
+        if hz > 0:
+            return hz
+    except Exception:  # noqa: BLE001
+        pass
+    return 48000
+
+
 class GestorDictado:
-    """Controla captura de micrófono, segmentación por pausas (VAD) y transcripción."""
+    """Grabación continua estilo dictado con transcripción completa al detener."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -191,45 +245,25 @@ class GestorDictado:
         self._textos_pendientes: list[str] = []
 
         self._stream_in: Any | None = None
+        self._frecuencia_captura = _SAMPLE_RATE
         self._usando_tap = False
         self._mezclador_ref: Any | None = None
         self._silencio_previo: bool | None = None
 
-        self._pre_buffer: list[np.ndarray] = []
-        self._segmento_actual: list[np.ndarray] = []
-        self._en_habla = False
-        self._muestras_habla = 0
-        self._muestras_silencio = 0
-        self._muestras_total = 0
-
-        self._cola_segmentos: queue.Queue[np.ndarray | None] = queue.Queue(maxsize=12)
-        self._hilo_worker: threading.Thread | None = None
+        self._bloques_grabacion: list[np.ndarray] = []
+        self._muestras_grabadas = 0
 
     def info_instalacion(self, whisper_dir: Path | None = None) -> dict[str, object]:
         return estado_instalacion_dictado(whisper_dir or self._whisper_dir or carpeta_whisper())
 
-    def _reiniciar_buffers(self) -> None:
-        self._pre_buffer.clear()
-        self._segmento_actual.clear()
-        self._en_habla = False
-        self._muestras_habla = 0
-        self._muestras_silencio = 0
-        self._muestras_total = 0
+    def _limpiar_buffer_sin_lock(self) -> None:
+        self._bloques_grabacion.clear()
+        self._muestras_grabadas = 0
 
-    def _encolar_segmento(self, audio: np.ndarray) -> None:
-        if len(audio) < int(_SAMPLE_RATE * _MIN_HABLA_S):
-            return
-        try:
-            self._cola_segmentos.put_nowait(audio)
-        except queue.Full:
-            pass
-
-    def _procesar_muestras(self, mono: np.ndarray, frecuencia: int = _SAMPLE_RATE) -> None:
+    def _recibir_muestras(self, mono: np.ndarray, frecuencia: int = _SAMPLE_RATE) -> None:
         if mono is None or len(mono) == 0:
             return
         datos = np.asarray(mono, dtype=np.float32).reshape(-1)
-        if frecuencia != _SAMPLE_RATE and frecuencia > 0:
-            datos = np.asarray(_remuestrear(datos, frecuencia, _SAMPLE_RATE), dtype=np.float32).reshape(-1)
         if len(datos) == 0:
             return
 
@@ -237,77 +271,21 @@ class GestorDictado:
         pico = float(np.max(np.abs(datos)))
         nivel = min(1.0, max(rms * 4.5, pico * 0.9))
 
-        segmento_cerrado: np.ndarray | None = None
         with self._lock:
             if not self._escuchando:
                 self._nivel = 0.0
                 return
             self._nivel = nivel
-            hay_voz = rms >= _UMBRAL_VOZ
-
-            if not self._en_habla:
-                self._pre_buffer.append(datos.copy())
-                if len(self._pre_buffer) > _PRE_BUFFER_BLOQUES:
-                    self._pre_buffer.pop(0)
-                if hay_voz:
-                    self._en_habla = True
-                    self._segmento_actual = list(self._pre_buffer)
-                    self._pre_buffer.clear()
-                    self._muestras_habla = len(datos)
-                    self._muestras_silencio = 0
-                    self._muestras_total = sum(len(b) for b in self._segmento_actual)
-            else:
-                self._segmento_actual.append(datos.copy())
-                self._muestras_total += len(datos)
-                if hay_voz:
-                    self._muestras_habla += len(datos)
-                    self._muestras_silencio = 0
-                else:
-                    self._muestras_silencio += len(datos)
-
-                pausa_alcanzada = self._muestras_silencio >= int(_SAMPLE_RATE * _PAUSA_SILENCIO_S)
-                max_alcanzado = self._muestras_total >= int(_SAMPLE_RATE * _MAX_SEGMENTO_S)
-                if pausa_alcanzada or max_alcanzado:
-                    if self._muestras_habla >= int(_SAMPLE_RATE * _MIN_HABLA_S) and self._segmento_actual:
-                        segmento_cerrado = np.concatenate(self._segmento_actual, axis=0)
-                    self._reiniciar_buffers()
-
-        if segmento_cerrado is not None:
-            self._encolar_segmento(segmento_cerrado)
-
-    def _bucle_transcripcion(self) -> None:
-        while True:
-            segmento = self._cola_segmentos.get()
-            if segmento is None:
-                break
-            with self._lock:
-                self._procesando = True
-                whisper_dir = self._whisper_dir or carpeta_whisper()
-                idioma = self._idioma
-            tmp_path: Path | None = None
-            try:
-                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
-                    tmp_path = Path(tf.name)
-                _guardar_wav_mono16(tmp_path, segmento, _SAMPLE_RATE)
-                texto = _transcribir_wav_worker(whisper_dir, tmp_path, idioma=idioma)
-                if texto:
-                    rms = float(np.sqrt(np.mean(np.square(segmento))))
-                    pico = float(np.max(np.abs(segmento)))
-                    texto_final = aplicar_enfasis_por_volumen(texto, rms, pico)
-                    with self._lock:
-                        self._textos_pendientes.append(texto_final)
-                        self._error = None
-            except Exception as exc:  # noqa: BLE001
-                with self._lock:
-                    self._error = str(exc)
-            finally:
-                if tmp_path is not None:
-                    try:
-                        tmp_path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
-                with self._lock:
-                    self._procesando = not self._cola_segmentos.empty()
+            hz = int(frecuencia) if frecuencia and frecuencia > 0 else self._frecuencia_captura
+            if self._frecuencia_captura != hz and self._muestras_grabadas == 0:
+                self._frecuencia_captura = hz
+            max_muestras = int(self._frecuencia_captura * _MAX_DURACION_S)
+            if self._muestras_grabadas >= max_muestras:
+                return
+            if hz != self._frecuencia_captura and self._frecuencia_captura > 0:
+                datos = _remuestrear_mono(datos, hz, self._frecuencia_captura)
+            self._bloques_grabacion.append(datos.copy())
+            self._muestras_grabadas += len(datos)
 
     def iniciar(
         self,
@@ -316,71 +294,88 @@ class GestorDictado:
         idioma: str = "auto",
         mezclador: Any | None = None,
     ) -> dict[str, object]:
-        """Inicia la escucha del micrófono y transcripción por pausas."""
+        """Inicia la captura continua del micrófono y precalienta el modelo Whisper."""
         destino = whisper_dir or carpeta_whisper()
         if not dictado_disponible(destino):
             raise RuntimeError("El módulo de dictado (Whisper) no está instalado.")
 
         with self._lock:
             if self._escuchando:
-                return self.consumir_estado()
+                return self.consumir_estado(destino)
             self._whisper_dir = destino
             idioma_limpio = idioma.strip().lower() if isinstance(idioma, str) else "auto"
             self._idioma = idioma_limpio if idioma_limpio in ("es", "en") else None
             self._error = None
-            self._reiniciar_buffers()
+            self._procesando = False
+            self._limpiar_buffer_sin_lock()
+            self._frecuencia_captura = _SAMPLE_RATE
             self._escuchando = True
 
-        # Evitar doble voz en Discord si el mezclador está activo y sin silenciar
+        # Precalentar modelo en segundo plano mientras el usuario habla
+        threading.Thread(target=_precalentar_worker, args=(destino,), daemon=True).start()
+
+        # Reutilizar stream del mezclador si está abierto para evitar conflictos de micrófono
         if mezclador is not None and mezclador.esta_activo():
             self._mezclador_ref = mezclador
             self._silencio_previo = mezclador.esta_silenciado()
             if not self._silencio_previo:
                 mezclador.establecer_silencio(True)
-            mezclador.establecer_tap_dictado(self._procesar_muestras)
+            mezclador.establecer_tap_dictado(self._recibir_muestras)
             self._usando_tap = True
-        else:
-            try:
-                audio_sd = _obtener_sd()
+            return self.consumir_estado(destino)
 
-                def _cb(indata: np.ndarray, _frames: int, _t: Any, _s: Any) -> None:
+        audio_sd = _obtener_sd()
+        hz_nativo = _consultar_frecuencia_entrada(audio_sd, microfono_id)
+        candidatos_hz: list[int] = []
+        for cand in (hz_nativo, 48000, 16000):
+            if cand > 0 and cand not in candidatos_hz:
+                candidatos_hz.append(cand)
+
+        ultimo_exc: Exception | None = None
+        for hz in candidatos_hz:
+            try:
+                def _cb(indata: np.ndarray, _frames: int, _t: Any, _s: Any, _hz: int = hz) -> None:
                     mono = indata[:, 0] if indata.ndim > 1 else indata
-                    self._procesar_muestras(mono, _SAMPLE_RATE)
+                    self._recibir_muestras(mono, _hz)
 
                 stream = audio_sd.InputStream(
-                    samplerate=_SAMPLE_RATE,
+                    samplerate=hz,
                     device=microfono_id,
                     channels=1,
                     dtype="float32",
-                    blocksize=_BLOCKSIZE,
+                    blocksize=1024,
                     callback=_cb,
                 )
                 stream.start()
+                with self._lock:
+                    self._frecuencia_captura = hz
                 self._stream_in = stream
                 self._usando_tap = False
+                ultimo_exc = None
+                break
             except Exception as exc:  # noqa: BLE001
-                with self._lock:
-                    self._escuchando = False
-                    self._nivel = 0.0
-                    self._error = f"No se pudo abrir el micrófono para dictar: {exc}"
-                raise RuntimeError(self._error) from exc
+                ultimo_exc = exc
 
-        if self._hilo_worker is None or not self._hilo_worker.is_alive():
-            self._hilo_worker = threading.Thread(target=self._bucle_transcripcion, daemon=True)
-            self._hilo_worker.start()
+        if ultimo_exc is not None:
+            with self._lock:
+                self._escuchando = False
+                self._nivel = 0.0
+                self._error = f"No se pudo abrir el micrófono para dictar: {ultimo_exc}"
+            raise RuntimeError(self._error) from ultimo_exc
 
-        return self.consumir_estado()
+        return self.consumir_estado(destino)
 
     def detener(self, mezclador: Any | None = None) -> dict[str, object]:
-        """Detiene la escucha, encola el último tramo hablado y restaura el mezclador."""
-        segmento_final: np.ndarray | None = None
+        """Cierra la captura, transcribe todo el segmento y devuelve el texto directamente."""
         with self._lock:
-            estaba_escuchando = self._escuchando
             self._escuchando = False
             self._nivel = 0.0
-            if estaba_escuchando and self._muestras_habla >= int(_SAMPLE_RATE * _MIN_HABLA_S) and self._segmento_actual:
-                segmento_final = np.concatenate(self._segmento_actual, axis=0)
-            self._reiniciar_buffers()
+            bloques = list(self._bloques_grabacion)
+            hz_captura = self._frecuencia_captura
+            whisper_dir = self._whisper_dir or carpeta_whisper()
+            idioma = self._idioma
+            self._limpiar_buffer_sin_lock()
+            self._procesando = bool(bloques)
 
         if self._usando_tap and self._mezclador_ref is not None:
             self._mezclador_ref.establecer_tap_dictado(None)
@@ -405,13 +400,50 @@ class GestorDictado:
             except Exception:  # noqa: BLE001
                 pass
 
-        if segmento_final is not None:
-            self._encolar_segmento(segmento_final)
+        texto_final = ""
+        error_msg: str | None = None
+        if bloques:
+            audio = np.concatenate(bloques, axis=0)
+            if hz_captura != _SAMPLE_RATE and hz_captura > 0:
+                audio = _remuestrear_mono(audio, hz_captura, _SAMPLE_RATE)
+            duracion_s = len(audio) / float(_SAMPLE_RATE)
+            pico_orig = float(np.max(np.abs(audio))) if len(audio) > 0 else 0.0
+            rms_orig = float(np.sqrt(np.mean(np.square(audio)))) if len(audio) > 0 else 0.0
 
-        return self.consumir_estado()
+            if duracion_s >= _MIN_DURACION_S and pico_orig >= _PICO_SILENCIO:
+                audio_prep = _normalizar_para_whisper(audio)
+                tmp_path: Path | None = None
+                try:
+                    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+                        tmp_path = Path(tf.name)
+                    _guardar_wav_mono16(tmp_path, audio_prep, _SAMPLE_RATE)
+                    texto = _transcribir_wav_worker(whisper_dir, tmp_path, idioma=idioma)
+                    if texto:
+                        texto_final = aplicar_enfasis_por_volumen(texto, rms_orig, pico_orig)
+                except Exception as exc:  # noqa: BLE001
+                    error_msg = str(exc)
+                finally:
+                    if tmp_path is not None:
+                        try:
+                            tmp_path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+
+        with self._lock:
+            self._procesando = False
+            self._error = error_msg
+            return {
+                "disponible": dictado_disponible(whisper_dir),
+                "escuchando": False,
+                "procesando": False,
+                "texto": texto_final,
+                "textos": [texto_final] if texto_final else [],
+                "nivel": 0.0,
+                "error": error_msg,
+            }
 
     def consumir_estado(self, whisper_dir: Path | None = None) -> dict[str, object]:
-        """Devuelve el estado actual del dictado drenando los textos transcritos."""
+        """Devuelve el estado actual del dictado drenando cualquier texto pendiente."""
         with self._lock:
             textos = list(self._textos_pendientes)
             self._textos_pendientes.clear()

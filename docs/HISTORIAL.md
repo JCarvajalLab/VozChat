@@ -52,7 +52,8 @@
   - **API y diagnóstico (`vozchat/diagnostico.py`, `vozchat/servidor.py`):** fila **Dictado por voz (Whisper)** en **Estado** y endpoints protegidos (`/api/dictado/estado`, `iniciar`, `detener`, `instalar`, `cancelar-instalacion`, `progreso`, `desinstalar`).
   - **Interfaz web (`vozchat/web/`):** botón **Dictar** junto a la caja de texto (con pulso activo e i18n ES/EN) y botones **Instalar / Cancelar / Desinstalar** con barra de progreso en **Estado**.
   - **Instalador inteligente (`instalar_dictado.bat`, `VozChat.spec`, `scripts/compilar_exe.ps1`, `scripts/vozchat.iss`):** opción de Dictado marcada por defecto, detección automática de RAM (`GlobalMemoryStatusEx`) y GPU NVIDIA (`nvidia-smi`) para pre-marcar **Qwen3-TTS** solo si hay `>= 4 GB VRAM`, y requisitos mínimos visibles en la pantalla inicial.
-  - **Validación:** 77/77 `pytest` en verde y `pip-audit` sin vulnerabilidades.
+  - **Validación:** 78/78 `pytest` en verde, worker real `.venv-whisper` verificado en 2 transcripciones consecutivas (`EXIT: 0`) y `pip-audit` sin vulnerabilidades.
+  - **Corrección posterior (dictado continuo estilo Antigravity):** se blindó `stdout` JSON en `_whisper_worker.py`, se reemplazó el corte RMS rígido por grabación continua con transcripción directa al detener (sin condición de carrera en UI), se corrigió bug de `_remuestrear` estéreo sobre audio mono 48 kHz (`_remuestrear_mono`), se añadió auto-ganancia para micrófonos bajos y precalentamiento en segundo plano.
 
 ### [2026-12-10] Iteración v1.4.0 — Diccionario personal, idiomas ES/EN, filtro multiidioma y `uv` portátil
 - **Qué se hizo:**

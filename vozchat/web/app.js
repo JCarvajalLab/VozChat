@@ -1254,10 +1254,13 @@
     if (!btnDictar) return;
     btnDictar.classList.toggle("is-recording", dictadoActivo);
     btnDictar.setAttribute("aria-pressed", dictadoActivo ? "true" : "false");
+    btnDictar.disabled = Boolean(procesando);
     const span = btnDictar.querySelector("span");
     if (span) {
-      if (dictadoActivo) {
-        span.textContent = procesando ? t("btnDictarProc") : t("btnDictarEscuchando");
+      if (procesando) {
+        span.textContent = t("btnDictarProc");
+      } else if (dictadoActivo) {
+        span.textContent = t("btnDictarEscuchando");
       } else {
         span.textContent = t("btnDictar");
       }
@@ -1291,23 +1294,20 @@
       try {
         const st = await api("/api/dictado/estado");
         dictadoDisponible = Boolean(st.disponible);
-        if (st.textos && st.textos.length > 0) {
-          agregarTextoDictado(st.textos);
-        }
         if (st.error) {
           mostrarFeedback(st.error, true);
         }
-        actualizarBotonDictado(Boolean(st.escuchando), Boolean(st.procesando));
         if (!st.escuchando && !st.procesando) {
           clearInterval(timerPollingDictado);
           timerPollingDictado = null;
+          actualizarBotonDictado(false, false);
         }
       } catch {
         clearInterval(timerPollingDictado);
         timerPollingDictado = null;
-        actualizarBotonDictado(false);
+        actualizarBotonDictado(false, false);
       }
-    }, 350);
+    }, 600);
   }
 
   async function alternarDictado() {
@@ -1319,22 +1319,29 @@
       return;
     }
     if (dictadoActivo) {
+      clearInterval(timerPollingDictado);
+      timerPollingDictado = null;
+      actualizarBotonDictado(false, true);
+      mostrarFeedback(t("btnDictarProc"));
       try {
         const st = await api("/api/dictado/detener", { method: "POST" });
-        if (st.textos && st.textos.length > 0) {
+        if (st.error) {
+          mostrarFeedback(st.error, true);
+        } else if (st.texto) {
+          agregarTextoDictado([st.texto]);
+          mostrarFeedback(t("dictadoStopped"));
+          if (textoInput) textoInput.focus();
+        } else if (st.textos && st.textos.length > 0) {
           agregarTextoDictado(st.textos);
-        }
-        actualizarBotonDictado(false, Boolean(st.procesando));
-        if (st.procesando) {
-          iniciarPollingDictado();
+          mostrarFeedback(t("dictadoStopped"));
+          if (textoInput) textoInput.focus();
         } else {
-          clearInterval(timerPollingDictado);
-          timerPollingDictado = null;
+          mostrarFeedback(t("dictadoStopped"));
         }
-        mostrarFeedback(t("dictadoStopped"));
       } catch (err) {
         mostrarFeedback(err.message, true);
-        actualizarBotonDictado(false);
+      } finally {
+        actualizarBotonDictado(false, false);
       }
       return;
     }
@@ -1348,7 +1355,7 @@
       iniciarPollingDictado();
     } catch (err) {
       mostrarFeedback(err.message, true);
-      actualizarBotonDictado(false);
+      actualizarBotonDictado(false, false);
     }
   }
 

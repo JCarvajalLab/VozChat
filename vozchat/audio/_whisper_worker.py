@@ -7,10 +7,12 @@ import json
 import sys
 from pathlib import Path
 
+_PROTO_OUT = sys.stdout
+
 
 def _emitir(payload: dict[str, object]) -> None:
-    sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
-    sys.stdout.flush()
+    _PROTO_OUT.write(json.dumps(payload, ensure_ascii=False) + "\n")
+    _PROTO_OUT.flush()
 
 
 def _cargar_modelo(nombre: str, device: str = "cpu", compute_type: str = "int8"):
@@ -20,6 +22,10 @@ def _cargar_modelo(nombre: str, device: str = "cpu", compute_type: str = "int8")
 
 
 def main() -> int:
+    global _PROTO_OUT
+    _PROTO_OUT = sys.stdout
+    sys.stdout = sys.stderr
+
     parser = argparse.ArgumentParser(description="Worker de dictado faster-whisper para VozChat")
     parser.add_argument("--modelo", default="small")
     parser.add_argument("--device", default="cpu")
@@ -88,7 +94,9 @@ def main() -> int:
                     wav_path,
                     language=idioma,
                     vad_filter=True,
-                    beam_size=1,
+                    vad_parameters={"min_silence_duration_ms": 500},
+                    beam_size=2,
+                    condition_on_previous_text=True,
                 )
                 texto = " ".join(s.text.strip() for s in segmentos if s.text and s.text.strip()).strip()
                 idioma_det = getattr(info, "language", None)

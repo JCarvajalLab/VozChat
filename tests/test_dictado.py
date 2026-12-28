@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from vozchat.audio.dictado import (
     GestorDictado,
+    _normalizar_para_whisper,
     aplicar_enfasis_por_volumen,
     dictado_disponible,
     estado_instalacion_dictado,
@@ -47,16 +48,24 @@ def test_dictado_disponible_y_estado(tmp_path: Path) -> None:
     assert dictado_disponible(creado)
     assert estado_instalacion_dictado(creado)["disponible"] is True
 
-    # Marcador de instalación en curso invalida temporalmente
     (creado / ".instalando").write_text("1", encoding="utf-8")
     assert not dictado_disponible(creado)
 
 
 def test_enfasis_por_volumen() -> None:
     assert aplicar_enfasis_por_volumen("hola mundo.", 0.05, 0.2) == "hola mundo."
-    assert aplicar_enfasis_por_volumen("hola mundo.", 0.25, 0.9) == "¡hola mundo!"
-    assert aplicar_enfasis_por_volumen("¿cómo estás?", 0.25, 0.9) == "¿cómo estás?"
-    assert aplicar_enfasis_por_volumen("¡ya voy!", 0.25, 0.9) == "¡ya voy!"
+    assert aplicar_enfasis_por_volumen("hola mundo.", 0.25, 0.95) == "¡hola mundo!"
+    assert aplicar_enfasis_por_volumen("¿cómo estás?", 0.25, 0.95) == "¿cómo estás?"
+    assert aplicar_enfasis_por_volumen("¡ya voy!", 0.25, 0.95) == "¡ya voy!"
+
+
+def test_normalizar_microfono_bajo() -> None:
+    bajo = np.full(1000, 0.02, dtype=np.float32)
+    norm = _normalizar_para_whisper(bajo)
+    assert float(np.max(np.abs(norm))) > 0.2
+
+    silencio = np.zeros(1000, dtype=np.float32)
+    assert float(np.max(np.abs(_normalizar_para_whisper(silencio)))) == 0.0
 
 
 def test_diagnostico_incluye_dictado_es_y_en() -> None:
@@ -86,7 +95,7 @@ def test_diagnostico_incluye_dictado_es_y_en() -> None:
     assert "Ready" in item_en["mensaje"]
 
 
-def test_gestor_dictado_usa_tap_y_restaura_silencio(tmp_path: Path) -> None:
+def test_gestor_dictado_tres_ciclos_consecutivos_y_48khz(tmp_path: Path) -> None:
     venv = _crear_venv_whisper_simulado(tmp_path)
     gestor = GestorDictado()
 
@@ -109,34 +118,30 @@ def test_gestor_dictado_usa_tap_y_restaura_silencio(tmp_path: Path) -> None:
             self.tap = cb
 
     mezclador = MezcladorFake()
-    with patch("vozchat.audio.dictado._transcribir_wav_worker", return_value="hola prueba."):
-        st_ini = gestor.iniciar(whisper_dir=venv, idioma="es", mezclador=mezclador)
-        assert st_ini["escuchando"] is True
-        assert mezclador.silenciado is True
-        assert mezclador.tap is not None
+    respuestas = iter(["primera frase.", "segunda frase, con pausa.", "tercera frase."])
 
-        # Simular 0.5 s de habla + 1.0 s de silencio
-        habla = np.full(8000, 0.08, dtype=np.float32)
-        silencio = np.zeros(16000, dtype=np.float32)
-        mezclador.tap(habla, 16000)
-        mezclador.tap(silencio, 16000)
+    with (
+        patch("vozchat.audio.dictado._precalentar_worker"),
+        patch("vozchat.audio.dictado._transcribir_wav_worker", side_effect=lambda *_, **__: next(respuestas)),
+    ):
+        for esperado in ("primera frase.", "segunda frase, con pausa.", "tercera frase."):
+            st_ini = gestor.iniciar(whisper_dir=venv, idioma="es", mezclador=mezclador)
+            assert st_ini["escuchando"] is True
+            assert mezclador.silenciado is True
+            assert mezclador.tap is not None
 
-        st_fin = gestor.detener(mezclador=mezclador)
-        assert st_fin["escuchando"] is False
-        assert mezclador.silenciado is False
-        assert mezclador.tap is None
+            # Voz suave a 48 kHz + pausa + voz suave
+            mezclador.tap(np.full(12000, 0.008, dtype=np.float32), 48000)
+            mezclador.tap(np.zeros(24000, dtype=np.float32), 48000)
+            mezclador.tap(np.full(12000, 0.009, dtype=np.float32), 48000)
 
-        # Esperar brevemente a que el hilo procese el segmento
-        import time
-
-        textos: list[str] = []
-        for _ in range(30):
-            st = gestor.consumir_estado(venv)
-            if st["textos"]:
-                textos.extend(st["textos"])
-                break
-            time.sleep(0.05)
-        assert "hola prueba." in textos
+            st_fin = gestor.detener(mezclador=mezclador)
+            assert st_fin["escuchando"] is False
+            assert st_fin["procesando"] is False
+            assert st_fin["texto"] == esperado
+            assert st_fin["textos"] == [esperado]
+            assert mezclador.silenciado is False
+            assert mezclador.tap is None
 
 
 def test_endpoints_dictado_y_autenticacion(tmp_path: Path) -> None:
@@ -153,11 +158,9 @@ def test_endpoints_dictado_y_autenticacion(tmp_path: Path) -> None:
     client = TestClient(app)
     headers = {"X-VozChat-Token": estado.token}
 
-    # Sin token → 401
     assert client.get("/api/dictado/estado").status_code == 401
     assert client.post("/api/dictado/iniciar", json={"idioma": "es"}).status_code == 401
 
-    # Con token, aún no instalado
     r_est = client.get("/api/dictado/estado", headers=headers)
     assert r_est.status_code == 200
     assert r_est.json()["disponible"] is False
@@ -169,11 +172,8 @@ def test_endpoints_dictado_y_autenticacion(tmp_path: Path) -> None:
     assert r_prog.status_code == 200
     assert r_prog.json()["activo"] is False
 
-    # Crear entorno falso y desinstalar por API
     _crear_venv_whisper_simulado(tmp_path)
-    assert client.get("/api/dictado/estado", headers=headers).json()["disponible"] is False or dictado_disponible(
-        estado.whisper_dir
-    )
+    assert client.get("/api/dictado/estado", headers=headers).json()["disponible"] is True
     r_des = client.post("/api/dictado/desinstalar", headers=headers)
     assert r_des.status_code == 200
     assert not estado.whisper_dir.exists()
