@@ -153,12 +153,14 @@ def _transcribir_wav_worker(
     whisper_dir: Path,
     wav_path: Path,
     idioma: str | None = None,
+    beam_size: int = 2,
 ) -> str:
     payload: dict[str, object] = {
         "cmd": "transcribe",
         "wav_path": str(wav_path),
         "language": idioma if idioma in ("es", "en") else None,
         "modelo": _MODELO_DEFECTO,
+        "beam_size": max(1, min(5, int(beam_size))),
     }
     ultimo_error: Exception | None = None
     for intento in range(2):
@@ -255,6 +257,61 @@ class GestorDictado:
 
         self._bloques_grabacion: list[np.ndarray] = []
         self._muestras_grabadas = 0
+        self._texto_parcial = ""
+        self._parar_preview = threading.Event()
+        self._hilo_preview: threading.Thread | None = None
+
+    def _bucle_preview(self, whisper_dir: Path) -> None:
+        _precalentar_worker(whisper_dir)
+        ultimas_muestras = 0
+        while not self._parar_preview.wait(1.3):
+            with self._lock:
+                if not self._escuchando or self._parar_preview.is_set():
+                    break
+                muestras = self._muestras_grabadas
+                hz_captura = self._frecuencia_captura
+                idioma = self._idioma
+                min_total = int(hz_captura * 0.5)
+                min_nuevo = int(hz_captura * 0.4)
+                if muestras < min_total or (muestras - ultimas_muestras) < min_nuevo:
+                    continue
+                bloques = list(self._bloques_grabacion)
+            if not bloques:
+                continue
+            audio = np.concatenate(bloques, axis=0)
+            if hz_captura != _SAMPLE_RATE and hz_captura > 0:
+                audio = _remuestrear_mono(audio, hz_captura, _SAMPLE_RATE)
+            pico = float(np.max(np.abs(audio))) if len(audio) > 0 else 0.0
+            if pico < _PICO_SILENCIO:
+                ultimas_muestras = muestras
+                continue
+            ultimas_muestras = muestras
+            audio_prep = _normalizar_para_whisper(audio)
+            tmp_path: Path | None = None
+            try:
+                if self._parar_preview.is_set():
+                    break
+                with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
+                    tmp_path = Path(tf.name)
+                _guardar_wav_mono16(tmp_path, audio_prep, _SAMPLE_RATE)
+                texto = _transcribir_wav_worker(
+                    whisper_dir,
+                    tmp_path,
+                    idioma=idioma,
+                    beam_size=1,
+                )
+                if texto:
+                    with self._lock:
+                        if self._escuchando and not self._parar_preview.is_set():
+                            self._texto_parcial = texto
+            except Exception:  # noqa: BLE001
+                pass
+            finally:
+                if tmp_path is not None:
+                    try:
+                        tmp_path.unlink(missing_ok=True)
+                    except OSError:
+                        pass
 
     def info_instalacion(self, whisper_dir: Path | None = None) -> dict[str, object]:
         return estado_instalacion_dictado(whisper_dir or self._whisper_dir or carpeta_whisper())
@@ -310,12 +367,19 @@ class GestorDictado:
             self._idioma = idioma_limpio if idioma_limpio in ("es", "en") else None
             self._error = None
             self._procesando = False
+            self._texto_parcial = ""
             self._limpiar_buffer_sin_lock()
             self._frecuencia_captura = _SAMPLE_RATE
+            self._parar_preview.clear()
             self._escuchando = True
 
-        # Precalentar modelo en segundo plano mientras el usuario habla
-        threading.Thread(target=_precalentar_worker, args=(destino,), daemon=True).start()
+        # Precalentar y actualizar vista previa en vivo cada ~1.3 s mientras el usuario habla
+        self._hilo_preview = threading.Thread(
+            target=self._bucle_preview,
+            args=(destino,),
+            daemon=True,
+        )
+        self._hilo_preview.start()
 
         # Reutilizar stream del mezclador si está abierto para evitar conflictos de micrófono
         if mezclador is not None and mezclador.esta_activo():
@@ -370,6 +434,7 @@ class GestorDictado:
 
     def detener(self, mezclador: Any | None = None) -> dict[str, object]:
         """Cierra la captura, transcribe todo el segmento y devuelve el texto directamente."""
+        self._parar_preview.set()
         with self._lock:
             self._escuchando = False
             self._nivel = 0.0
@@ -378,6 +443,7 @@ class GestorDictado:
             whisper_dir = self._whisper_dir or carpeta_whisper()
             idioma = self._idioma
             self._limpiar_buffer_sin_lock()
+            self._texto_parcial = ""
             self._procesando = bool(bloques)
 
         if self._usando_tap and self._mezclador_ref is not None:
@@ -420,7 +486,12 @@ class GestorDictado:
                     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tf:
                         tmp_path = Path(tf.name)
                     _guardar_wav_mono16(tmp_path, audio_prep, _SAMPLE_RATE)
-                    texto = _transcribir_wav_worker(whisper_dir, tmp_path, idioma=idioma)
+                    texto = _transcribir_wav_worker(
+                        whisper_dir,
+                        tmp_path,
+                        idioma=idioma,
+                        beam_size=2,
+                    )
                     if texto:
                         texto_final = aplicar_enfasis_por_volumen(texto, rms_orig, pico_orig)
                 except Exception as exc:  # noqa: BLE001
@@ -435,12 +506,14 @@ class GestorDictado:
         with self._lock:
             self._procesando = False
             self._error = error_msg
+            self._texto_parcial = ""
             return {
                 "disponible": dictado_disponible(whisper_dir),
                 "escuchando": False,
                 "procesando": False,
                 "texto": texto_final,
                 "textos": [texto_final] if texto_final else [],
+                "texto_parcial": "",
                 "nivel": 0.0,
                 "error": error_msg,
             }
@@ -457,6 +530,7 @@ class GestorDictado:
                 "escuchando": self._escuchando,
                 "procesando": self._procesando,
                 "textos": textos,
+                "texto_parcial": self._texto_parcial,
                 "nivel": round(self._nivel, 3),
                 "error": error,
             }

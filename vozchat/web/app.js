@@ -1245,9 +1245,27 @@
 
   let dictadoDisponible = false;
   let dictadoActivo = false;
+  let textoBaseDictado = "";
   let timerPollingDictado = null;
   let instalandoDictadoActivo = false;
   let timerProgresoDictado = null;
+
+  function combinarTextoDictado(base, agregado) {
+    const limpio = String(agregado || "").trim();
+    let resultado = String(base || "");
+    if (limpio) {
+      if (!resultado.trim()) {
+        resultado = limpio;
+      } else {
+        const sep = resultado.endsWith(" ") || resultado.endsWith("\n") ? "" : " ";
+        resultado = `${resultado}${sep}${limpio}`;
+      }
+    }
+    if (resultado.length > maxCaracteres) {
+      resultado = resultado.slice(0, maxCaracteres);
+    }
+    return resultado;
+  }
 
   function actualizarBotonDictado(activo, procesando = false) {
     dictadoActivo = Boolean(activo);
@@ -1297,6 +1315,10 @@
         if (st.error) {
           mostrarFeedback(st.error, true);
         }
+        if (typeof st.texto_parcial === "string" && st.texto_parcial.trim() && textoInput) {
+          textoInput.value = combinarTextoDictado(textoBaseDictado, st.texto_parcial);
+          actualizarContador();
+        }
         if (!st.escuchando && !st.procesando) {
           clearInterval(timerPollingDictado);
           timerPollingDictado = null;
@@ -1307,7 +1329,7 @@
         timerPollingDictado = null;
         actualizarBotonDictado(false, false);
       }
-    }, 600);
+    }, 400);
   }
 
   async function alternarDictado() {
@@ -1327,16 +1349,16 @@
         const st = await api("/api/dictado/detener", { method: "POST" });
         if (st.error) {
           mostrarFeedback(st.error, true);
-        } else if (st.texto) {
-          agregarTextoDictado([st.texto]);
-          mostrarFeedback(t("dictadoStopped"));
-          if (textoInput) textoInput.focus();
-        } else if (st.textos && st.textos.length > 0) {
-          agregarTextoDictado(st.textos);
-          mostrarFeedback(t("dictadoStopped"));
-          if (textoInput) textoInput.focus();
         } else {
+          const finalTxt =
+            st.texto || (Array.isArray(st.textos) ? st.textos.join(" ") : "");
+          if (finalTxt && textoInput) {
+            textoInput.value = combinarTextoDictado(textoBaseDictado, finalTxt);
+            actualizarContador();
+            programarRevisionOrtografia();
+          }
           mostrarFeedback(t("dictadoStopped"));
+          if (textoInput) textoInput.focus();
         }
       } catch (err) {
         mostrarFeedback(err.message, true);
@@ -1346,6 +1368,7 @@
       return;
     }
     try {
+      textoBaseDictado = textoInput ? textoInput.value : "";
       await api("/api/dictado/iniciar", {
         method: "POST",
         body: JSON.stringify({ idioma: idiomaUiActual || "auto" }),
@@ -1527,7 +1550,7 @@
       dictadoCancelInstall: "Cancelar instalación",
       dictadoUninstall: "Desinstalar",
       dictadoMissingMsg: "Dictado por voz (Whisper) no está instalado. Instálalo en la pestaña Estado.",
-      dictadoListeningMsg: "Escuchando micrófono... haz una pausa para transcribir.",
+      dictadoListeningMsg: "Escuchando y transcribiendo en vivo... pulsa de nuevo para finalizar.",
       dictadoStopped: "Dictado detenido.",
       dictadoInstallingMsg: "Instalando dictado por voz (Whisper CPU) en .venv-whisper...",
       dictadoCancelTitle: "¿Cancelar instalación de Dictado?",
@@ -1672,7 +1695,7 @@
       dictadoCancelInstall: "Cancel installation",
       dictadoUninstall: "Uninstall",
       dictadoMissingMsg: "Voice dictation (Whisper) is not installed. Install it from the Status tab.",
-      dictadoListeningMsg: "Listening to microphone... pause to transcribe.",
+      dictadoListeningMsg: "Listening and transcribing live... click again to finish.",
       dictadoStopped: "Dictation stopped.",
       dictadoInstallingMsg: "Installing voice dictation (Whisper CPU) in .venv-whisper...",
       dictadoCancelTitle: "Cancel Dictation installation?",

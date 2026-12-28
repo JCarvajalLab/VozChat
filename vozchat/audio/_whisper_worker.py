@@ -94,6 +94,12 @@ def main() -> int:
                 if isinstance(idioma_req, str) and idioma_req.strip().lower() in ("es", "en")
                 else None
             )
+            beam_req = req.get("beam_size")
+            try:
+                beam_size = int(beam_req) if beam_req is not None else 2
+            except (TypeError, ValueError):
+                beam_size = 2
+            beam_size = max(1, min(5, beam_size))
             try:
                 inst = asegurar_modelo(req.get("modelo"))
                 segmentos, info = inst.transcribe(
@@ -101,7 +107,7 @@ def main() -> int:
                     language=idioma,
                     vad_filter=True,
                     vad_parameters={"min_silence_duration_ms": 500},
-                    beam_size=2,
+                    beam_size=beam_size,
                     condition_on_previous_text=True,
                 )
                 texto = " ".join(s.text.strip() for s in segmentos if s.text and s.text.strip()).strip()

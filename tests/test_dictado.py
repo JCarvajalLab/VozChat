@@ -148,6 +148,7 @@ def test_gestor_dictado_tres_ciclos_consecutivos_y_48khz(tmp_path: Path) -> None
         for esperado in ("primera frase.", "segunda frase, con pausa.", "tercera frase."):
             st_ini = gestor.iniciar(whisper_dir=venv, idioma="es", mezclador=mezclador)
             assert st_ini["escuchando"] is True
+            assert st_ini["texto_parcial"] == ""
             assert mezclador.silenciado is True
             assert mezclador.tap is not None
 
@@ -161,8 +162,32 @@ def test_gestor_dictado_tres_ciclos_consecutivos_y_48khz(tmp_path: Path) -> None
             assert st_fin["procesando"] is False
             assert st_fin["texto"] == esperado
             assert st_fin["textos"] == [esperado]
+            assert st_fin["texto_parcial"] == ""
             assert mezclador.silenciado is False
             assert mezclador.tap is None
+
+
+def test_gestor_dictado_entrega_texto_parcial_en_vivo(tmp_path: Path) -> None:
+    venv = _crear_venv_whisper_simulado(tmp_path)
+    gestor = GestorDictado()
+
+    with (
+        patch("vozchat.audio.dictado._precalentar_worker"),
+        patch("vozchat.audio.dictado._transcribir_wav_worker", return_value="hola en vivo"),
+    ):
+        gestor._escuchando = True
+        gestor._whisper_dir = venv
+        gestor._texto_parcial = "hola en vivo"
+        st_live = gestor.consumir_estado(venv)
+        assert st_live["escuchando"] is True
+        assert st_live["texto_parcial"] == "hola en vivo"
+
+        # Al detener limpia texto_parcial y devuelve texto final
+        gestor._bloques_grabacion = [np.full(8000, 0.05, dtype=np.float32)]
+        gestor._muestras_grabadas = 8000
+        st_fin = gestor.detener()
+        assert st_fin["texto_parcial"] == ""
+        assert st_fin["texto"] == "hola en vivo"
 
 
 def test_endpoints_dictado_y_autenticacion(tmp_path: Path) -> None:
