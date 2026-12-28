@@ -12,6 +12,7 @@
   const badgeCola = document.getElementById("badge-cola");
   const btnHablar = document.getElementById("btn-hablar");
   const btnDetener = document.getElementById("btn-detener");
+  const btnDictar = document.getElementById("btn-dictar");
   const feedback = document.getElementById("feedback-msg");
   const selectVoz = document.getElementById("select-voz");
   const rangeVolumen = document.getElementById("range-volumen");
@@ -795,6 +796,40 @@
           '<div class="meter-track"><div id="qwen-progreso-fill" class="meter-fill"></div></div>' +
           '<span id="qwen-progreso-texto" class="diag-msg"></span>';
         li.appendChild(barraWrap);
+      } else if (item.accion === "instalar_dictado") {
+        const btnInst = document.createElement("button");
+        btnInst.id = "btn-instalar-dictado";
+        btnInst.type = "button";
+        btnInst.className = instalandoDictadoActivo
+          ? "btn btn-danger btn-sm diag-action"
+          : "btn btn-primary btn-sm diag-action";
+        btnInst.textContent = instalandoDictadoActivo ? t("dictadoCancelInstall") : t("dictadoInstall");
+        btnInst.addEventListener("click", () => {
+          if (instalandoDictadoActivo) {
+            cancelarInstalacionDictado();
+          } else {
+            iniciarInstalacionDictado();
+          }
+        });
+        li.appendChild(btnInst);
+
+        const barraWrap = document.createElement("div");
+        barraWrap.id = "dictado-progreso-wrap";
+        barraWrap.className = instalandoDictadoActivo ? "qwen-progress" : "qwen-progress hidden";
+        barraWrap.innerHTML =
+          '<div class="qwen-progress-top">' +
+          '<span id="dictado-progreso-texto" class="diag-msg">Preparando instalación...</span>' +
+          '<span id="dictado-progreso-pct" class="qwen-progress-pct">0%</span>' +
+          '</div>' +
+          '<div class="meter-track"><div id="dictado-progreso-fill" class="meter-fill"></div></div>';
+        li.appendChild(barraWrap);
+      } else if (item.accion === "desinstalar_dictado") {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-secondary btn-sm diag-action";
+        btn.textContent = t("dictadoUninstall");
+        btn.addEventListener("click", () => desinstalarDictado());
+        li.appendChild(btn);
       }
 
       listaDiag.appendChild(li);
@@ -1208,6 +1243,214 @@
     }
   }
 
+  let dictadoDisponible = false;
+  let dictadoActivo = false;
+  let timerPollingDictado = null;
+  let instalandoDictadoActivo = false;
+  let timerProgresoDictado = null;
+
+  function actualizarBotonDictado(activo, procesando = false) {
+    dictadoActivo = Boolean(activo);
+    if (!btnDictar) return;
+    btnDictar.classList.toggle("is-recording", dictadoActivo);
+    btnDictar.setAttribute("aria-pressed", dictadoActivo ? "true" : "false");
+    const span = btnDictar.querySelector("span");
+    if (span) {
+      if (dictadoActivo) {
+        span.textContent = procesando ? t("btnDictarProc") : t("btnDictarEscuchando");
+      } else {
+        span.textContent = t("btnDictar");
+      }
+    }
+  }
+
+  function agregarTextoDictado(fragmentos) {
+    if (!Array.isArray(fragmentos) || fragmentos.length === 0 || !textoInput) return;
+    let actual = textoInput.value;
+    for (const frag of fragmentos) {
+      const limpio = String(frag || "").trim();
+      if (!limpio) continue;
+      if (!actual.trim()) {
+        actual = limpio;
+      } else {
+        const sep = actual.endsWith(" ") || actual.endsWith("\n") ? "" : " ";
+        actual = `${actual}${sep}${limpio}`;
+      }
+    }
+    if (actual.length > maxCaracteres) {
+      actual = actual.slice(0, maxCaracteres);
+    }
+    textoInput.value = actual;
+    actualizarContador();
+    programarRevisionOrtografia();
+  }
+
+  function iniciarPollingDictado() {
+    clearInterval(timerPollingDictado);
+    timerPollingDictado = setInterval(async () => {
+      try {
+        const st = await api("/api/dictado/estado");
+        dictadoDisponible = Boolean(st.disponible);
+        if (st.textos && st.textos.length > 0) {
+          agregarTextoDictado(st.textos);
+        }
+        if (st.error) {
+          mostrarFeedback(st.error, true);
+        }
+        actualizarBotonDictado(Boolean(st.escuchando), Boolean(st.procesando));
+        if (!st.escuchando && !st.procesando) {
+          clearInterval(timerPollingDictado);
+          timerPollingDictado = null;
+        }
+      } catch {
+        clearInterval(timerPollingDictado);
+        timerPollingDictado = null;
+        actualizarBotonDictado(false);
+      }
+    }, 350);
+  }
+
+  async function alternarDictado() {
+    if (!dictadoActivo && !dictadoDisponible) {
+      mostrarFeedback(t("dictadoMissingMsg"), true);
+      if (typeof cambiarVista === "function") {
+        cambiarVista("estado");
+      }
+      return;
+    }
+    if (dictadoActivo) {
+      try {
+        const st = await api("/api/dictado/detener", { method: "POST" });
+        if (st.textos && st.textos.length > 0) {
+          agregarTextoDictado(st.textos);
+        }
+        actualizarBotonDictado(false, Boolean(st.procesando));
+        if (st.procesando) {
+          iniciarPollingDictado();
+        } else {
+          clearInterval(timerPollingDictado);
+          timerPollingDictado = null;
+        }
+        mostrarFeedback(t("dictadoStopped"));
+      } catch (err) {
+        mostrarFeedback(err.message, true);
+        actualizarBotonDictado(false);
+      }
+      return;
+    }
+    try {
+      await api("/api/dictado/iniciar", {
+        method: "POST",
+        body: JSON.stringify({ idioma: idiomaUiActual || "auto" }),
+      });
+      actualizarBotonDictado(true, false);
+      mostrarFeedback(t("dictadoListeningMsg"));
+      iniciarPollingDictado();
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+      actualizarBotonDictado(false);
+    }
+  }
+
+  function actualizarControlesInstalacionDictado(activo) {
+    instalandoDictadoActivo = activo;
+    const btnInst = document.getElementById("btn-instalar-dictado");
+    const wrap = document.getElementById("dictado-progreso-wrap");
+    if (btnInst) {
+      btnInst.textContent = activo ? t("dictadoCancelInstall") : t("dictadoInstall");
+      btnInst.classList.toggle("btn-danger", activo);
+      btnInst.classList.toggle("btn-primary", !activo);
+    }
+    if (wrap) wrap.classList.toggle("hidden", !activo);
+  }
+
+  async function iniciarInstalacionDictado() {
+    try {
+      actualizarControlesInstalacionDictado(true);
+      await api("/api/dictado/instalar", { method: "POST" });
+      mostrarFeedback(t("dictadoInstallingMsg"));
+      await sondearProgresoDictado();
+    } catch (err) {
+      actualizarControlesInstalacionDictado(false);
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function cancelarInstalacionDictado() {
+    const ok = await confirmarCambioMotor(
+      t("dictadoCancelTitle"),
+      t("dictadoCancelMsg"),
+      t("qwenCancelBtn"),
+      true
+    );
+    if (!ok) return;
+    clearInterval(timerProgresoDictado);
+    timerProgresoDictado = null;
+    try {
+      await api("/api/dictado/cancelar-instalacion", { method: "POST" });
+      actualizarControlesInstalacionDictado(false);
+      await cargarEstado(false);
+      mostrarDiagFeedback(t("dictadoCancelledMsg"));
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function sondearProgresoDictado() {
+    clearInterval(timerProgresoDictado);
+    actualizarControlesInstalacionDictado(true);
+
+    timerProgresoDictado = setInterval(async () => {
+      try {
+        const p = await api("/api/dictado/progreso");
+        const fill = document.getElementById("dictado-progreso-fill");
+        const txt = document.getElementById("dictado-progreso-texto");
+        const pctEl = document.getElementById("dictado-progreso-pct");
+        const pct = Math.max(0, Math.min(100, Number(p.porcentaje || 0)));
+        if (fill) fill.style.width = `${pct}%`;
+        if (pctEl) pctEl.textContent = `${pct}%`;
+        if (txt) txt.textContent = p.error || p.mensaje || "Instalando...";
+
+        if (!p.activo) {
+          clearInterval(timerProgresoDictado);
+          timerProgresoDictado = null;
+          actualizarControlesInstalacionDictado(false);
+          if (p.error) {
+            mostrarFeedback(p.error, true);
+            mostrarDiagFeedback(p.error, true);
+          } else if (pct === 100) {
+            mostrarFeedback(p.mensaje || t("dictadoReadyMsg"));
+            mostrarDiagFeedback(p.mensaje || t("dictadoReadyMsg"));
+            await cargarEstado(false);
+          }
+        }
+      } catch {
+        clearInterval(timerProgresoDictado);
+        timerProgresoDictado = null;
+        actualizarControlesInstalacionDictado(false);
+      }
+    }, 800);
+  }
+
+  async function desinstalarDictado() {
+    const ok = await confirmarCambioMotor(
+      t("dictadoUninstallTitle"),
+      t("dictadoUninstallMsg"),
+      t("qwenUninstallBtn"),
+      true
+    );
+    if (!ok) return;
+    try {
+      await api("/api/dictado/desinstalar", { method: "POST" });
+      dictadoDisponible = false;
+      actualizarBotonDictado(false);
+      await cargarEstado(false);
+      mostrarFeedback(t("dictadoUninstalledMsg"));
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  }
+
   const PAISES_POR_IDIOMA = {
     "es-AR": "Argentina",
     "es-BO": "Bolivia",
@@ -1270,6 +1513,23 @@
       modoQwen: "Modo Qwen3-TTS activo.",
       btnHablar: "Hablar ↵",
       btnDetener: "Detener",
+      btnDictar: "Dictar",
+      btnDictarEscuchando: "Escuchando...",
+      btnDictarProc: "Transcribiendo...",
+      dictadoInstall: "Instalar dictado",
+      dictadoCancelInstall: "Cancelar instalación",
+      dictadoUninstall: "Desinstalar",
+      dictadoMissingMsg: "Dictado por voz (Whisper) no está instalado. Instálalo en la pestaña Estado.",
+      dictadoListeningMsg: "Escuchando micrófono... haz una pausa para transcribir.",
+      dictadoStopped: "Dictado detenido.",
+      dictadoInstallingMsg: "Instalando dictado por voz (Whisper CPU) en .venv-whisper...",
+      dictadoCancelTitle: "¿Cancelar instalación de Dictado?",
+      dictadoCancelMsg: "Se detendrá la descarga en curso y se eliminarán los archivos de .venv-whisper.",
+      dictadoCancelledMsg: "Instalación de dictado cancelada y eliminada.",
+      dictadoReadyMsg: "¡Dictado por voz listo!",
+      dictadoUninstallTitle: "¿Desinstalar Dictado (Whisper)?",
+      dictadoUninstallMsg: "Se eliminará la carpeta .venv-whisper de tu equipo. Podrás volver a instalarla cuando quieras.",
+      dictadoUninstalledMsg: "Dictado por voz desinstalado.",
       lblVozBase: "Voz base",
       lblMicro: "Mi micrófono (mezcla hacia VB-Cable)",
       micOff: "Desactivado (solo texto)",
@@ -1398,6 +1658,23 @@
       modoQwen: "Qwen3-TTS mode active.",
       btnHablar: "Speak ↵",
       btnDetener: "Stop",
+      btnDictar: "Dictate",
+      btnDictarEscuchando: "Listening...",
+      btnDictarProc: "Transcribing...",
+      dictadoInstall: "Install dictation",
+      dictadoCancelInstall: "Cancel installation",
+      dictadoUninstall: "Uninstall",
+      dictadoMissingMsg: "Voice dictation (Whisper) is not installed. Install it from the Status tab.",
+      dictadoListeningMsg: "Listening to microphone... pause to transcribe.",
+      dictadoStopped: "Dictation stopped.",
+      dictadoInstallingMsg: "Installing voice dictation (Whisper CPU) in .venv-whisper...",
+      dictadoCancelTitle: "Cancel Dictation installation?",
+      dictadoCancelMsg: "The download will stop and temporary files in .venv-whisper will be removed.",
+      dictadoCancelledMsg: "Dictation installation cancelled and removed.",
+      dictadoReadyMsg: "Voice dictation ready!",
+      dictadoUninstallTitle: "Uninstall Dictation (Whisper)?",
+      dictadoUninstallMsg: "The .venv-whisper folder will be removed. You can reinstall it anytime.",
+      dictadoUninstalledMsg: "Voice dictation uninstalled.",
       lblVozBase: "Base voice",
       lblMicro: "My microphone (mix to VB-Cable)",
       micOff: "Disabled (text only)",
@@ -1561,6 +1838,7 @@
     }
     set(btnHablar?.querySelector("span"), t("btnHablar"));
     set(btnDetener?.querySelector("span"), t("btnDetener"));
+    actualizarBotonDictado(dictadoActivo, false);
     set("#lbl-voz-base", t("lblVozBase"));
     set('label[for="select-microfono"]', t("lblMicro"));
     set('label[for="select-monitor"]', t("lblMonitor"));
@@ -1770,6 +2048,9 @@
     if (cfgVersion && data.version) {
       cfgVersion.textContent = `v${data.version}`;
     }
+    if (data.dictado) {
+      dictadoDisponible = Boolean(data.dictado.disponible);
+    }
     if (data.qwen_actualizacion) {
       qwenActualizacion = data.qwen_actualizacion;
     }
@@ -1904,6 +2185,9 @@
     }
   });
 
+  if (btnDictar) {
+    btnDictar.addEventListener("click", () => alternarDictado());
+  }
   btnHablar.addEventListener("click", () => enviarTexto());
   btnDetener.addEventListener("click", async () => {
     if (hablarAbortController) {
