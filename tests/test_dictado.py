@@ -85,10 +85,15 @@ def test_worker_prompt_puntuacion() -> None:
 
     prompt_es = _prompt_puntuacion("es")
     assert "¿" in prompt_es and "?" in prompt_es and "," in prompt_es and "." in prompt_es
+    assert "gankeen" in prompt_es and "bot" in prompt_es
     prompt_auto = _prompt_puntuacion(None)
     assert prompt_auto == prompt_es
     prompt_en = _prompt_puntuacion("en")
-    assert "?" in prompt_en and "," in prompt_en and "!" in prompt_en
+    assert "?" in prompt_en and "," in prompt_en and "gank" in prompt_en
+    prompt_custom = _prompt_puntuacion("es", ["gg", "peeker", "Peeker", "roshan", ""])
+    assert "peeker" in prompt_custom and "roshan" in prompt_custom
+    assert prompt_custom.lower().count("peeker") == 1
+    assert prompt_custom.lower().count("gg") == 1
 
 
 def test_normalizar_microfono_bajo() -> None:

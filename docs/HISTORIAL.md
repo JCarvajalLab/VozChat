@@ -52,8 +52,8 @@
   - **API y diagnóstico (`vozchat/diagnostico.py`, `vozchat/servidor.py`):** fila **Dictado por voz (Whisper)** en **Estado** y endpoints protegidos (`/api/dictado/estado`, `iniciar`, `detener`, `instalar`, `cancelar-instalacion`, `progreso`, `desinstalar`).
   - **Interfaz web (`vozchat/web/`):** botón **Dictar** junto a la caja de texto (con pulso activo e i18n ES/EN) y botones **Instalar / Cancelar / Desinstalar** con barra de progreso en **Estado**.
   - **Instalador inteligente (`instalar_dictado.bat`, `VozChat.spec`, `scripts/compilar_exe.ps1`, `scripts/vozchat.iss`):** opción de Dictado marcada por defecto, detección automática de RAM (`GlobalMemoryStatusEx`) y GPU NVIDIA (`nvidia-smi`) para pre-marcar **Qwen3-TTS** solo si hay `>= 4 GB VRAM`, y requisitos mínimos visibles en la pantalla inicial.
-  - **Validación:** 80/80 `pytest` en verde, worker real `.venv-whisper` verificado en 2 transcripciones consecutivas (`EXIT: 0`) y `pip-audit` sin vulnerabilidades.
-  - **Corrección posterior (dictado híbrido en vivo + UTF-8):** se blindó `stdout` JSON con `PYTHONUTF8=1` y `ensure_ascii=True` (evita fallo con tildes `0xe1` en `cp1252`), se corrigió `_remuestrear_mono` para micrófonos 48 kHz, se añadió auto-ganancia y se implementó **vista previa en vivo cada ~1.3 s** (`beam_size=1`) sin duplicados en la caja de texto, con pasada final limpia (`beam_size=2`) al detener.
+  - **Validación:** 81/81 `pytest` en verde, worker real `.venv-whisper` verificado (`EXIT: 0`) y `pip-audit` sin vulnerabilidades.
+  - **Corrección posterior (dictado híbrido en vivo + UTF-8 + vocabulario gamer):** se blindó `stdout` JSON con `PYTHONUTF8=1` y `ensure_ascii=True`, se corrigió `_remuestrear_mono` (48 kHz), se añadió auto-ganancia, vista previa en vivo cada ~1.3 s (`beam_size=1`) con pasada final limpia (`beam_size=2`), pausas preservadas (`min_silence_duration_ms=1200`) y boost de vocabulario gamer + reglas de `diccionario.json` en `initial_prompt`.
 
 ### [2026-12-10] Iteración v1.4.0 — Diccionario personal, idiomas ES/EN, filtro multiidioma y `uv` portátil
 - **Qué se hizo:**

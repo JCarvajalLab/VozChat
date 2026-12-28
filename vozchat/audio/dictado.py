@@ -154,6 +154,7 @@ def _transcribir_wav_worker(
     wav_path: Path,
     idioma: str | None = None,
     beam_size: int = 2,
+    vocabulario: list[str] | None = None,
 ) -> str:
     payload: dict[str, object] = {
         "cmd": "transcribe",
@@ -161,6 +162,7 @@ def _transcribir_wav_worker(
         "language": idioma if idioma in ("es", "en") else None,
         "modelo": _MODELO_DEFECTO,
         "beam_size": max(1, min(5, int(beam_size))),
+        "vocabulario": list(vocabulario) if vocabulario else [],
     }
     ultimo_error: Exception | None = None
     for intento in range(2):
@@ -258,6 +260,7 @@ class GestorDictado:
         self._bloques_grabacion: list[np.ndarray] = []
         self._muestras_grabadas = 0
         self._texto_parcial = ""
+        self._vocabulario: list[str] = []
         self._parar_preview = threading.Event()
         self._hilo_preview: threading.Thread | None = None
 
@@ -271,6 +274,7 @@ class GestorDictado:
                 muestras = self._muestras_grabadas
                 hz_captura = self._frecuencia_captura
                 idioma = self._idioma
+                vocab = list(self._vocabulario)
                 min_total = int(hz_captura * 0.5)
                 min_nuevo = int(hz_captura * 0.4)
                 if muestras < min_total or (muestras - ultimas_muestras) < min_nuevo:
@@ -299,6 +303,7 @@ class GestorDictado:
                     tmp_path,
                     idioma=idioma,
                     beam_size=1,
+                    vocabulario=vocab,
                 )
                 if texto:
                     with self._lock:
@@ -353,6 +358,7 @@ class GestorDictado:
         microfono_id: int | None = None,
         idioma: str = "auto",
         mezclador: Any | None = None,
+        vocabulario: list[str] | None = None,
     ) -> dict[str, object]:
         """Inicia la captura continua del micrófono y precalienta el modelo Whisper."""
         destino = whisper_dir or carpeta_whisper()
@@ -365,6 +371,7 @@ class GestorDictado:
             self._whisper_dir = destino
             idioma_limpio = idioma.strip().lower() if isinstance(idioma, str) else "auto"
             self._idioma = idioma_limpio if idioma_limpio in ("es", "en") else None
+            self._vocabulario = [str(v).strip() for v in (vocabulario or []) if str(v).strip()]
             self._error = None
             self._procesando = False
             self._texto_parcial = ""
@@ -442,6 +449,7 @@ class GestorDictado:
             hz_captura = self._frecuencia_captura
             whisper_dir = self._whisper_dir or carpeta_whisper()
             idioma = self._idioma
+            vocab = list(self._vocabulario)
             self._limpiar_buffer_sin_lock()
             self._texto_parcial = ""
             self._procesando = bool(bloques)
@@ -491,6 +499,7 @@ class GestorDictado:
                         tmp_path,
                         idioma=idioma,
                         beam_size=2,
+                        vocabulario=vocab,
                     )
                     if texto:
                         texto_final = aplicar_enfasis_por_volumen(texto, rms_orig, pico_orig)

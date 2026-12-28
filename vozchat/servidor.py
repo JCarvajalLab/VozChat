@@ -1727,6 +1727,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 estado_actual.microfono_id,
                 solicitud.idioma,
                 estado_actual.mezclador,
+                list(estado_actual.diccionario.keys()),
             )
         except RuntimeError as exc:
             raise HTTPException(

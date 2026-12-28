@@ -15,11 +15,37 @@ def _emitir(payload: dict[str, object]) -> None:
     _PROTO_OUT.flush()
 
 
-def _prompt_puntuacion(idioma: str | None) -> str:
-    """Sugiere estilo de puntuación completa (comas, puntos, preguntas y exclamaciones)."""
+def _prompt_puntuacion(idioma: str | None, vocabulario: list[str] | None = None) -> str:
+    """Sugiere estilo de puntuación completa y vocabulario gamer/personal."""
     if idioma == "en":
-        return "Hello, how are you? I'm doing well, thanks! Wait, let me tell you something."
-    return "Hola, ¿cómo estás? Bien, gracias. ¡Qué bueno! Escucha, te cuento algo."
+        base = (
+            "Hello, how are you? I'm doing well, thanks! "
+            "Vocabulary: Discord, gank, bot, mid, top, jungle, push, rush, ult, farm, ward, nerf, buff, gg, afk, brb."
+        )
+    else:
+        base = (
+            "Hola, ¿cómo estás? Bien, gracias. ¡Qué bueno! "
+            "Vocabulario: Discord, gank, gankeen, bot, mid, top, jungla, push, rushear, ulti, farmear, ward, nerf, buff, gg, afk, brb."
+        )
+    if not vocabulario:
+        return base
+    base_lower = base.lower()
+    extras: list[str] = []
+    vistos: set[str] = set()
+    for raw in vocabulario:
+        termino = str(raw).strip()
+        if not termino or len(termino) > 32:
+            continue
+        clave = termino.lower()
+        if clave in vistos or clave in base_lower:
+            continue
+        vistos.add(clave)
+        extras.append(termino)
+        if len(extras) >= 20:
+            break
+    if not extras:
+        return base
+    return f"{base[:-1]}, {', '.join(extras)}."
 
 
 def _cargar_modelo(nombre: str, device: str = "cpu", compute_type: str = "int8"):
@@ -107,12 +133,14 @@ def main() -> int:
             except (TypeError, ValueError):
                 beam_size = 2
             beam_size = max(1, min(5, beam_size))
+            vocab_req = req.get("vocabulario")
+            vocab = vocab_req if isinstance(vocab_req, list) else None
             try:
                 inst = asegurar_modelo(req.get("modelo"))
                 segmentos, info = inst.transcribe(
                     wav_path,
                     language=idioma,
-                    initial_prompt=_prompt_puntuacion(idioma),
+                    initial_prompt=_prompt_puntuacion(idioma, vocab),
                     vad_filter=True,
                     vad_parameters={"min_silence_duration_ms": 1200, "speech_pad_ms": 400},
                     beam_size=beam_size,
