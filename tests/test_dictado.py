@@ -244,3 +244,153 @@ def test_endpoints_dictado_y_autenticacion(tmp_path: Path) -> None:
     r_des = client.post("/api/dictado/desinstalar", headers=headers)
     assert r_des.status_code == 200
     assert not estado.whisper_dir.exists()
+
+
+def test_version_1_5_0() -> None:
+    from vozchat import __version__
+
+    assert __version__ == "1.5.0"
+
+
+def test_preferencia_hablar_al_dictar_persiste(tmp_path: Path) -> None:
+    prefs = tmp_path / "prefs.json"
+    estado = EstadoServidor(
+        cache_dir=tmp_path / "cache",
+        frases_path=tmp_path / "frases.json",
+        diccionario_path=tmp_path / "diccionario.json",
+        preferencias_path=prefs,
+        voces_dir=tmp_path / "voces",
+        qwen_dir=tmp_path / ".venv-qwen",
+        whisper_dir=tmp_path / ".venv-whisper",
+    )
+    app = crear_app(estado)
+    client = TestClient(app)
+    headers = {"X-VozChat-Token": estado.token}
+
+    assert estado.hablar_al_dictar is False
+    r = client.post("/api/config", json={"hablar_al_dictar": True}, headers=headers)
+    assert r.status_code == 200
+    assert r.json()["config"]["hablar_al_dictar"] is True
+
+    estado_recargado = EstadoServidor(
+        cache_dir=tmp_path / "cache",
+        frases_path=tmp_path / "frases.json",
+        diccionario_path=tmp_path / "diccionario.json",
+        preferencias_path=prefs,
+        voces_dir=tmp_path / "voces",
+        qwen_dir=tmp_path / ".venv-qwen",
+        whisper_dir=tmp_path / ".venv-whisper",
+    )
+    assert estado_recargado.hablar_al_dictar is True
+
+
+def test_previsualizar_solo_local_y_comparte_cache(tmp_path: Path) -> None:
+    from vozchat.audio.dispositivos import DispositivoAudio
+    from vozchat.tts.edge import AudioGenerado
+
+    audio_fake = AudioGenerado(muestras=np.full(1600, 0.2, dtype=np.float32), frecuencia=24000)
+    dispositivos = [
+        DispositivoAudio(
+            indice=1,
+            nombre="CABLE Input (VB-Audio Virtual Cable)",
+            canales_salida=2,
+            frecuencia_defecto=48000.0,
+            es_vb_cable=True,
+            es_virtual=True,
+            es_predeterminado=False,
+        ),
+        DispositivoAudio(
+            indice=2,
+            nombre="Audifonos USB",
+            canales_salida=2,
+            frecuencia_defecto=48000.0,
+            es_vb_cable=False,
+            es_virtual=False,
+            es_predeterminado=True,
+        ),
+    ]
+
+    estado = EstadoServidor(
+        cache_dir=tmp_path / "cache",
+        frases_path=tmp_path / "frases.json",
+        diccionario_path=tmp_path / "diccionario.json",
+        preferencias_path=tmp_path / "prefs.json",
+        voces_dir=tmp_path / "voces",
+        qwen_dir=tmp_path / ".venv-qwen",
+        whisper_dir=tmp_path / ".venv-whisper",
+        salida_id=1,
+    )
+    app = crear_app(estado)
+    client = TestClient(app)
+    headers = {"X-VozChat-Token": estado.token}
+
+    reproducido_en: list[int | None] = []
+
+    def fake_reproducir(muestras, frecuencia, dispositivo=None, **_kwargs):
+        reproducido_en.append(dispositivo)
+
+    async def fake_sintetizar(*_args, **_kwargs):
+        return b"mp3"
+
+    with (
+        patch("vozchat.servidor.listar_dispositivos_salida", return_value=dispositivos),
+        patch("vozchat.servidor.sintetizar_mp3_async", side_effect=fake_sintetizar),
+        patch("vozchat.servidor.decodificar_mp3", return_value=audio_fake),
+        patch("vozchat.servidor.reproducir_pcm", side_effect=fake_reproducir),
+        patch.object(estado.cola, "encolar", return_value=0) as mock_encolar,
+    ):
+        r_prev = client.post("/api/previsualizar", json={"texto": "prueba local"}, headers=headers)
+        assert r_prev.status_code == 200
+        data_prev = r_prev.json()
+        assert data_prev["ok"] is True
+        assert data_prev["dispositivo"] == "Audifonos USB"
+        assert len(estado.historial) == 0
+        mock_encolar.assert_not_called()
+
+        # Esperar hilo de previsualización
+        import time
+
+        for _ in range(20):
+            if reproducido_en:
+                break
+            time.sleep(0.05)
+        assert reproducido_en == [2]
+
+        # Al pulsar Hablar inmediatamente después, reutiliza caché SHA-256
+        r_hab = client.post("/api/hablar", json={"texto": "prueba local"}, headers=headers)
+        assert r_hab.status_code == 200
+        assert r_hab.json()["desde_cache"] is True
+        mock_encolar.assert_called_once()
+
+    # Si solo existe VB-Cable, rechaza con 400 para nunca filtrar al micrófono virtual
+    with patch("vozchat.servidor.listar_dispositivos_salida", return_value=[dispositivos[0]]):
+        r_err = client.post("/api/previsualizar", json={"texto": "prueba"}, headers=headers)
+        assert r_err.status_code == 400
+
+
+def test_qwen_auto_transcribir_guarda_txt(tmp_path: Path) -> None:
+    voces_dir = tmp_path / "voces"
+    voces_dir.mkdir(parents=True, exist_ok=True)
+    clip = voces_dir / "mi_voz.wav"
+    clip.write_bytes(b"RIFFfake")
+    venv = _crear_venv_whisper_simulado(tmp_path)
+
+    estado = EstadoServidor(
+        cache_dir=tmp_path / "cache",
+        frases_path=tmp_path / "frases.json",
+        diccionario_path=tmp_path / "diccionario.json",
+        preferencias_path=tmp_path / "prefs.json",
+        voces_dir=voces_dir,
+        qwen_dir=tmp_path / ".venv-qwen",
+        whisper_dir=venv,
+    )
+    app = crear_app(estado)
+    client = TestClient(app)
+    headers = {"X-VozChat-Token": estado.token}
+
+    with patch("vozchat.servidor.transcribir_archivo_audio", return_value="Hola, ¿cómo estás?"):
+        r = client.post("/api/qwen/auto-transcribir", json={"nombre_voz": "mi_voz"}, headers=headers)
+        assert r.status_code == 200
+        assert r.json()["ref_text"] == "Hola, ¿cómo estás?"
+
+    assert (voces_dir / "mi_voz.txt").read_text(encoding="utf-8") == "Hola, ¿cómo estás?"
