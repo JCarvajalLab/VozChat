@@ -71,6 +71,32 @@ def estado_instalacion_dictado(whisper_dir: Path | None = None) -> dict[str, obj
     }
 
 
+def transcribir_archivo_audio(
+    ruta_audio: Path,
+    whisper_dir: Path | None = None,
+    idioma: str | None = None,
+    vocabulario: list[str] | None = None,
+) -> str:
+    """Transcribe un archivo de audio (.wav/.mp3) usando el worker local de faster-whisper."""
+    destino = whisper_dir or carpeta_whisper()
+    if not dictado_disponible(destino):
+        raise RuntimeError("El módulo de dictado (Whisper) no está instalado.")
+    if not ruta_audio.is_file():
+        raise FileNotFoundError(f"No se encontró el archivo de audio: {ruta_audio}")
+    idioma_limpio = (
+        idioma.strip().lower()
+        if isinstance(idioma, str) and idioma.strip().lower() in ("es", "en")
+        else None
+    )
+    return _transcribir_wav_worker(
+        destino,
+        ruta_audio,
+        idioma=idioma_limpio,
+        beam_size=2,
+        vocabulario=vocabulario,
+    )
+
+
 def cerrar_worker_whisper() -> None:
     """Cierra limpiamente el subproceso persistente de faster-whisper si está abierto."""
     global _WORKER_PROC, _WORKER_DIR

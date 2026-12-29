@@ -36,7 +36,9 @@ from vozchat.actualizaciones import (
 from vozchat.audio.dictado import (
     GestorDictado,
     cerrar_worker_whisper,
+    dictado_disponible,
     estado_instalacion_dictado,
+    transcribir_archivo_audio,
 )
 from vozchat.audio.dispositivos import (
     buscar_vb_cable,
@@ -48,7 +50,9 @@ from vozchat.audio.mezclador import MezcladorMicrofono
 from vozchat.audio.reproductor import (
     ErrorReproduccion,
     calcular_nivel_audio,
+    detener_reproduccion,
     normalizar_audio,
+    reproducir_pcm,
 )
 from vozchat.cache import CacheAudio
 from vozchat.cola import ColaMensajes, ElementoCola
@@ -131,6 +135,8 @@ class EstadoServidor:
     sintesis_motor_activo: str = "tts"
     idioma_ui: Literal["es", "en"] = "es"
     filtro_voces: str = "es"
+    hablar_al_dictar: bool = False
+    previsualizando: bool = False
     cache_dir: Path | None = field(default_factory=carpeta_cache)
     frases_path: Path = field(default_factory=lambda: carpeta_cache() / "frases_rapidas.json")
     diccionario_path: Path = field(default_factory=lambda: carpeta_cache() / "diccionario.json")
@@ -215,6 +221,9 @@ class EstadoServidor:
             filtro = datos.get("filtro_voces")
             if isinstance(filtro, str) and filtro.strip():
                 self.filtro_voces = filtro.strip().lower()
+            hablar_dict = datos.get("hablar_al_dictar")
+            if isinstance(hablar_dict, bool):
+                self.hablar_al_dictar = hablar_dict
 
     def guardar_preferencias(self) -> None:
         try:
@@ -224,6 +233,7 @@ class EstadoServidor:
                     {
                         "idioma_ui": self.idioma_ui,
                         "filtro_voces": self.filtro_voces,
+                        "hablar_al_dictar": self.hablar_al_dictar,
                     },
                     ensure_ascii=False,
                     indent=2,
@@ -258,6 +268,7 @@ class SolicitudConfig(BaseModel):
     qwen_motor: Literal["faster", "standard"] | None = None
     idioma_ui: Literal["es", "en"] | None = None
     filtro_voces: str | None = None
+    hablar_al_dictar: bool | None = None
 
 
 class SolicitudFrases(BaseModel):
@@ -275,6 +286,10 @@ class SolicitudModoMotor(BaseModel):
 class SolicitudTextoQwen(BaseModel):
     nombre_voz: str = Field(..., min_length=1, max_length=200)
     ref_text: str = Field(default="", max_length=1500)
+
+
+class SolicitudAutoTranscribirQwen(BaseModel):
+    nombre_voz: str = Field(..., min_length=1, max_length=200)
 
 
 class SolicitudOrtografia(BaseModel):
@@ -459,13 +474,16 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "atajo_activo": estado_actual.atajo_activo,
                 "idioma_ui": estado_actual.idioma_ui,
                 "filtro_voces": estado_actual.filtro_voces,
+                "hablar_al_dictar": estado_actual.hablar_al_dictar,
                 "max_text_length": estado_actual.config.max_text_length,
             },
             "qwen": qwen_info,
             "dictado": dictado_info,
             "cola": {
                 "pendientes": estado_actual.cola.pendientes(),
-                "reproduciendo": estado_actual.cola.esta_reproduciendo(),
+                "reproduciendo": (
+                    estado_actual.cola.esta_reproduciendo() or estado_actual.previsualizando
+                ),
             },
             "frases_rapidas": list(estado_actual.frases_rapidas),
             "diccionario": dict(estado_actual.diccionario),
@@ -499,7 +517,9 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     async def obtener_estado_cola() -> dict[str, object]:
         return {
             "pendientes": estado_actual.cola.pendientes(),
-            "reproduciendo": estado_actual.cola.esta_reproduciendo(),
+            "reproduciendo": (
+                estado_actual.cola.esta_reproduciendo() or estado_actual.previsualizando
+            ),
             "sintetizando": estado_actual.sintesis_en_curso,
         }
 
@@ -733,6 +753,116 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             "historial": list(estado_actual.historial),
         }
 
+    def _resolver_dispositivo_preview() -> tuple[int, str]:
+        dispositivos = listar_dispositivos_salida()
+        por_id = {d.indice: d for d in dispositivos}
+        salida_dev = por_id.get(estado_actual.salida_id) if estado_actual.salida_id is not None else None
+        salida_es_cable = bool(salida_dev and salida_dev.es_vb_cable)
+
+        if estado_actual.monitor_id is not None:
+            mon = por_id.get(estado_actual.monitor_id)
+            if mon is not None and not mon.es_vb_cable and not (salida_es_cable and mon.indice == estado_actual.salida_id):
+                return mon.indice, mon.nombre
+
+        candidatos = [d for d in dispositivos if not d.es_vb_cable and not d.es_virtual]
+        for dev in candidatos:
+            if dev.es_predeterminado:
+                return dev.indice, dev.nombre
+        if candidatos:
+            return candidatos[0].indice, candidatos[0].nombre
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "No local speaker or headphone output found (other than VB-Cable) to preview."
+                if estado_actual.idioma_ui == "en"
+                else "No se encontró un altavoz o audífono local distinto de VB-Cable para probar."
+            ),
+        )
+
+    @app.post("/api/previsualizar", dependencies=[Depends(verificar_token)])
+    async def api_previsualizar(body: SolicitudHablar) -> dict[str, object]:
+        try:
+            texto_limpio = validar_texto(
+                body.texto, max_length=estado_actual.config.max_text_length
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        if not estado_actual.limitador.permitir():
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Demasiados mensajes seguidos. Espera un segundo.",
+            )
+
+        if estado_actual.modo_motor == "qwen" and not estado_actual.voz_qwen:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Seleccione la voz clonada.",
+            )
+
+        preview_id, preview_nombre = _resolver_dispositivo_preview()
+        voz = body.voz or estado_actual.voz
+        velocidad = body.velocidad if body.velocidad is not None else estado_actual.velocidad
+        volumen = body.volumen if body.volumen is not None else estado_actual.volumen
+
+        estado_actual.hablar_epoch += 1
+        mi_epoch = estado_actual.hablar_epoch
+        texto_sintesis = aplicar_diccionario(texto_limpio, estado_actual.diccionario)
+
+        inicio = time.perf_counter()
+        estado_actual.sintesis_en_curso = True
+        estado_actual.sintesis_motor_activo = "qwen" if estado_actual.voz_qwen else "tts"
+        try:
+            audio, motor, desde_cache = await _sintetizar_con_respaldo(
+                texto_sintesis, voz=voz, velocidad=velocidad
+            )
+        except HTTPException:
+            if mi_epoch != estado_actual.hablar_epoch:
+                return {"ok": True, "cancelado": True}
+            raise
+        finally:
+            estado_actual.sintesis_en_curso = False
+
+        if mi_epoch != estado_actual.hablar_epoch:
+            return {"ok": True, "cancelado": True}
+
+        tiempo_s = round(time.perf_counter() - inicio, 2)
+        audio_eq = AudioGenerado(
+            muestras=normalizar_audio(audio.muestras),
+            frecuencia=audio.frecuencia,
+        )
+
+        try:
+            detener_reproduccion()
+        except ErrorReproduccion:
+            pass
+
+        def _reproducir_preview() -> None:
+            estado_actual.previsualizando = True
+            try:
+                reproducir_pcm(
+                    audio_eq.muestras,
+                    audio_eq.frecuencia,
+                    dispositivo=preview_id,
+                    bloquear=True,
+                    volumen=volumen,
+                    obtener_volumen=lambda: estado_actual.volumen,
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(f"[VozChat preview] {exc}", flush=True)
+            finally:
+                estado_actual.previsualizando = False
+
+        threading.Thread(target=_reproducir_preview, daemon=True).start()
+        return {
+            "ok": True,
+            "cancelado": False,
+            "motor": motor,
+            "desde_cache": desde_cache,
+            "tiempo_s": tiempo_s,
+            "dispositivo": preview_nombre,
+        }
+
     @app.post("/api/probar", dependencies=[Depends(verificar_token)])
     async def api_probar() -> dict[str, object]:
         nivel, pendientes, motor, _, _, _ = await _sintetizar_y_reproducir(
@@ -752,12 +882,19 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     @app.post("/api/detener", dependencies=[Depends(verificar_token)])
     async def api_detener() -> dict[str, object]:
         habia_reproduccion = (
-            estado_actual.cola.esta_reproduciendo() or estado_actual.cola.pendientes() > 0
+            estado_actual.cola.esta_reproduciendo()
+            or estado_actual.cola.pendientes() > 0
+            or estado_actual.previsualizando
         )
         habia_sintesis = estado_actual.sintesis_en_curso
         estado_actual.hablar_epoch += 1
         estado_actual.sintesis_en_curso = False
+        estado_actual.previsualizando = False
         estado_actual.cola.limpiar_y_detener()
+        try:
+            detener_reproduccion()
+        except ErrorReproduccion:
+            pass
         if habia_sintesis and estado_actual.sintesis_motor_activo == "qwen":
             await to_thread.run_sync(detener_worker_qwen)
         return {
@@ -860,6 +997,9 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             if nuevo_filtro != estado_actual.filtro_voces:
                 estado_actual.filtro_voces = nuevo_filtro
                 prefs_cambiadas = True
+        if body.hablar_al_dictar is not None and body.hablar_al_dictar != estado_actual.hablar_al_dictar:
+            estado_actual.hablar_al_dictar = body.hablar_al_dictar
+            prefs_cambiadas = True
         if prefs_cambiadas:
             estado_actual.guardar_preferencias()
 
@@ -880,6 +1020,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "siempre_visible": estado_actual.siempre_visible,
                 "idioma_ui": estado_actual.idioma_ui,
                 "filtro_voces": estado_actual.filtro_voces,
+                "hablar_al_dictar": estado_actual.hablar_al_dictar,
             },
         }
 
@@ -918,6 +1059,48 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             "ok": True,
             "nombre_voz": body.nombre_voz.strip(),
             "ref_text": body.ref_text.strip(),
+        }
+
+    @app.post("/api/qwen/auto-transcribir", dependencies=[Depends(verificar_token)])
+    async def api_auto_transcribir_qwen(body: SolicitudAutoTranscribirQwen) -> dict[str, object]:
+        """Usa Whisper local para transcribir un clip de voces/ y guardar su .txt ICL."""
+        nombre = body.nombre_voz.strip()
+        voces = buscar_voces_qwen(estado_actual.voces_dir)
+        voz = next((v for v in voces if v.nombre == nombre), None)
+        if voz is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No se encontró el clip '{nombre}' (.wav/.mp3) en voces/.",
+            )
+        if not dictado_disponible(estado_actual.whisper_dir):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Whisper is not installed. Install it from the Status tab."
+                    if estado_actual.idioma_ui == "en"
+                    else "Whisper no está instalado. Instálalo desde la pestaña Estado."
+                ),
+            )
+        try:
+            texto = await to_thread.run_sync(
+                transcribir_archivo_audio,
+                voz.ruta_audio,
+                estado_actual.whisper_dir,
+                estado_actual.idioma_ui,
+                list(estado_actual.diccionario.keys()),
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Error al transcribir el clip: {exc}",
+            ) from exc
+
+        if texto.strip():
+            guardar_texto_referencia_qwen(nombre, texto, estado_actual.voces_dir)
+        return {
+            "ok": True,
+            "nombre_voz": nombre,
+            "ref_text": texto.strip(),
         }
 
     @app.get("/api/frases", dependencies=[Depends(verificar_token)])
