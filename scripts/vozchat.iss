@@ -266,20 +266,20 @@ begin
   TareasPreajustadas := True;
   for I := 0 to WizardForm.TasksList.Items.Count - 1 do
   begin
-    ItemTxt := WizardForm.TasksList.Items[I];
+    ItemTxt := WizardForm.TasksList.ItemCaption[I];
     if Pos('Qwen3-TTS', ItemTxt) > 0 then
     begin
       if GpuNvidiaDetectada and (GpuVramMB >= 4096) then
       begin
         WizardForm.TasksList.Checked[I] := True;
-        WizardForm.TasksList.Items[I] :=
+        WizardForm.TasksList.ItemCaption[I] :=
           'Instalar clonacion de voz Qwen3-TTS ahora (GPU detectada: ' + GpuNombre + ' ' +
           Format('%.1f GB VRAM', [GpuVramMB / 1024.0]) + ', ~4.5 GB)';
       end
       else
       begin
         WizardForm.TasksList.Checked[I] := False;
-        WizardForm.TasksList.Items[I] :=
+        WizardForm.TasksList.ItemCaption[I] :=
           'Instalar clonacion de voz Qwen3-TTS ahora (no recomendada: requiere GPU NVIDIA >= 4 GB VRAM)';
       end;
     end;
