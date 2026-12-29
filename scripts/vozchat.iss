@@ -50,8 +50,12 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\instalar_dictado.bat"; Parameters: "--auto"; WorkingDir: "{app}"; StatusMsg: "Preparando dictado por voz offline (faster-whisper CPU, ~300 MB)..."; Flags: runhidden waituntilterminated
-Filename: "{app}\instalar_qwen.bat"; Parameters: "--auto"; WorkingDir: "{app}"; StatusMsg: "Instalando Qwen3-TTS y PyTorch CUDA (puede tardar varios minutos)..."; Tasks: instalarqwen; Flags: runhidden waituntilterminated
+Filename: "{app}\instalar_dictado.bat"; Parameters: "--paso1"; WorkingDir: "{app}"; StatusMsg: "[Dictado 1/3] Creando entorno Python 3.11 aislado..."; Flags: runhidden waituntilterminated
+Filename: "{app}\instalar_dictado.bat"; Parameters: "--paso2"; WorkingDir: "{app}"; StatusMsg: "[Dictado 2/3] Instalando faster-whisper (CPU int8)..."; Flags: runhidden waituntilterminated
+Filename: "{app}\instalar_dictado.bat"; Parameters: "--paso3"; WorkingDir: "{app}"; StatusMsg: "[Dictado 3/3] Descargando modelo Whisper small (~250 MB)..."; Flags: runhidden waituntilterminated
+Filename: "{app}\instalar_qwen.bat"; Parameters: "--paso1"; WorkingDir: "{app}"; StatusMsg: "[Qwen3 1/3] Creando entorno Python 3.11 aislado..."; Tasks: instalarqwen; Flags: runhidden waituntilterminated
+Filename: "{app}\instalar_qwen.bat"; Parameters: "--paso2"; WorkingDir: "{app}"; StatusMsg: "[Qwen3 2/3] Descargando PyTorch CUDA 12.4 (~2.5 GB, puede tardar minutos)..."; Tasks: instalarqwen; Flags: runhidden waituntilterminated
+Filename: "{app}\instalar_qwen.bat"; Parameters: "--paso3"; WorkingDir: "{app}"; StatusMsg: "[Qwen3 3/3] Instalando faster-qwen3-tts y soundfile..."; Tasks: instalarqwen; Flags: runhidden waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
@@ -333,6 +337,18 @@ begin
   begin
     if (PageID = wpLicense) or (PageID = wpSelectDir) or (PageID = wpSelectProgramGroup) or (PageID = wpSelectTasks) then
       Result := True;
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    WizardForm.ProgressGauge.Style := npbstMarquee;
+  end;
+  if CurStep = ssDone then
+  begin
+    WizardForm.ProgressGauge.Style := npbstNormal;
   end;
 end;
 
