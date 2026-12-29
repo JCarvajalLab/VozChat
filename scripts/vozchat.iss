@@ -50,12 +50,6 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\instalar_dictado.bat"; Parameters: "--paso1"; WorkingDir: "{app}"; StatusMsg: "[Dictado 1/3] Creando entorno Python 3.11 aislado..."; Flags: runhidden waituntilterminated
-Filename: "{app}\instalar_dictado.bat"; Parameters: "--paso2"; WorkingDir: "{app}"; StatusMsg: "[Dictado 2/3] Instalando faster-whisper (CPU int8)..."; Flags: runhidden waituntilterminated
-Filename: "{app}\instalar_dictado.bat"; Parameters: "--paso3"; WorkingDir: "{app}"; StatusMsg: "[Dictado 3/3] Descargando modelo Whisper small (~250 MB)..."; Flags: runhidden waituntilterminated
-Filename: "{app}\instalar_qwen.bat"; Parameters: "--paso1"; WorkingDir: "{app}"; StatusMsg: "[Qwen3 1/3] Creando entorno Python 3.11 aislado..."; Tasks: instalarqwen; Flags: runhidden waituntilterminated
-Filename: "{app}\instalar_qwen.bat"; Parameters: "--paso2"; WorkingDir: "{app}"; StatusMsg: "[Qwen3 2/3] Descargando PyTorch CUDA 12.4 (~2.5 GB, puede tardar minutos)..."; Tasks: instalarqwen; Flags: runhidden waituntilterminated
-Filename: "{app}\instalar_qwen.bat"; Parameters: "--paso3"; WorkingDir: "{app}"; StatusMsg: "[Qwen3 3/3] Instalando faster-qwen3-tts y soundfile..."; Tasks: instalarqwen; Flags: runhidden waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
@@ -78,8 +72,26 @@ type
     ullAvailExtendedVirtual: Int64;
   end;
 
+  TMsg = record
+    hwnd: HWND;
+    message: UINT;
+    wParam: Longint;
+    lParam: Longint;
+    time: DWORD;
+    pt: TPoint;
+  end;
+
 function GlobalMemoryStatusEx(var lpBuffer: TMemoryStatusEx): Boolean;
   external 'GlobalMemoryStatusEx@kernel32.dll stdcall';
+
+function PeekMessageW(var lpMsg: TMsg; hWnd: HWND; wMsgFilterMin, wMsgFilterMax, wRemoveMsg: UINT): Boolean;
+  external 'PeekMessageW@user32.dll stdcall';
+
+function TranslateMessage(const lpMsg: TMsg): Boolean;
+  external 'TranslateMessage@user32.dll stdcall';
+
+function DispatchMessageW(const lpMsg: TMsg): Longint;
+  external 'DispatchMessageW@user32.dll stdcall';
 
 var
   EsActualizacion: Boolean;
@@ -93,6 +105,19 @@ var
   GpuNombre: String;
   GpuVramMB: Integer;
   TareasPreajustadas: Boolean;
+  MemoLog: TNewMemo;
+  LogBase: String;
+
+procedure AppProcessMessages;
+var
+  Msg: TMsg;
+begin
+  while PeekMessageW(Msg, 0, 0, 0, 1) do
+  begin
+    TranslateMessage(Msg);
+    DispatchMessageW(Msg);
+  end;
+end;
 
 function ObtenerRamGB: Double;
 var
@@ -249,6 +274,20 @@ begin
       'Este asistente instalará {#MyAppName} {#MyAppVersion} en tu equipo.' + #13#10 + #13#10 +
       ResumenHardware;
   end;
+
+  MemoLog := TNewMemo.Create(WizardForm);
+  MemoLog.Parent := WizardForm.InstallingPage;
+  MemoLog.Left := WizardForm.ProgressGauge.Left;
+  MemoLog.Top := WizardForm.ProgressGauge.Top + WizardForm.ProgressGauge.Height + ScaleY(12);
+  MemoLog.Width := WizardForm.ProgressGauge.Width;
+  MemoLog.Height := WizardForm.InstallingPage.ClientHeight - MemoLog.Top - ScaleY(8);
+  MemoLog.Anchors := [akLeft, akTop, akRight, akBottom];
+  MemoLog.ReadOnly := True;
+  MemoLog.ScrollBars := ssVertical;
+  MemoLog.WordWrap := True;
+  MemoLog.Font.Name := 'Consolas';
+  MemoLog.Font.Size := 8;
+  LogBase := '';
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
@@ -340,15 +379,118 @@ begin
   end;
 end;
 
+procedure AgregarLog(Linea: String);
+begin
+  if LogBase <> '' then
+    LogBase := LogBase + #13#10 + Linea
+  else
+    LogBase := Linea;
+  MemoLog.Text := LogBase;
+  SendMessage(MemoLog.Handle, $0115, 7, 0);
+  AppProcessMessages;
+end;
+
+procedure EjecutarPasoConLog(Titulo, ScriptBat, ParamPaso: String; PctIni, PctFin: Integer);
+var
+  LogTmp: String;
+  DoneTmp: String;
+  CmdArgs: String;
+  ResultCode: Integer;
+  Contenido: AnsiString;
+  UltimoLen: Integer;
+  Ticks: Integer;
+  PctActual: Integer;
+begin
+  WizardForm.StatusLabel.Caption := Titulo;
+  WizardForm.ProgressGauge.Position := PctIni;
+  AgregarLog('--- ' + Titulo + ' ---');
+
+  LogTmp := ExpandConstant('{tmp}\vozchat_step.log');
+  DoneTmp := ExpandConstant('{tmp}\vozchat_step.done');
+  DeleteFile(LogTmp);
+  DeleteFile(DoneTmp);
+
+  CmdArgs := '/C "call "' + ScriptBat + '" ' + ParamPaso + ' > "' + LogTmp + '" 2>&1 & echo DONE > "' + DoneTmp + '""';
+  if not Exec(ExpandConstant('{cmd}'), CmdArgs, ExpandConstant('{app}'), SW_HIDE, ewNoWait, ResultCode) then
+  begin
+    AgregarLog('[ERROR] No se pudo iniciar ' + ScriptBat);
+    WizardForm.ProgressGauge.Position := PctFin;
+    Exit;
+  end;
+
+  UltimoLen := 0;
+  Ticks := 0;
+  PctActual := PctIni;
+  while not FileExists(DoneTmp) do
+  begin
+    AppProcessMessages;
+    Sleep(150);
+    Ticks := Ticks + 1;
+    if (Ticks mod 5 = 0) and (PctActual < PctFin - 1) then
+    begin
+      PctActual := PctActual + 1;
+      WizardForm.ProgressGauge.Position := PctActual;
+    end;
+    if FileExists(LogTmp) and LoadStringFromFile(LogTmp, Contenido) then
+    begin
+      if Length(Contenido) <> UltimoLen then
+      begin
+        UltimoLen := Length(Contenido);
+        MemoLog.Text := LogBase + #13#10 + String(Contenido);
+        SendMessage(MemoLog.Handle, $0115, 7, 0);
+      end;
+    end;
+  end;
+
+  if FileExists(LogTmp) and LoadStringFromFile(LogTmp, Contenido) then
+  begin
+    LogBase := LogBase + #13#10 + Trim(String(Contenido));
+    MemoLog.Text := LogBase;
+    SendMessage(MemoLog.Handle, $0115, 7, 0);
+  end;
+
+  WizardForm.ProgressGauge.Position := PctFin;
+  DeleteFile(LogTmp);
+  DeleteFile(DoneTmp);
+  AppProcessMessages;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
+var
+  BatDictado: String;
+  BatQwen: String;
+  ConQwen: Boolean;
 begin
   if CurStep = ssPostInstall then
   begin
-    WizardForm.ProgressGauge.Style := npbstMarquee;
-  end;
-  if CurStep = ssDone then
-  begin
+    BatDictado := ExpandConstant('{app}\instalar_dictado.bat');
+    BatQwen := ExpandConstant('{app}\instalar_qwen.bat');
+    ConQwen := (not EsActualizacion) and WizardIsTaskSelected('instalarqwen');
+
     WizardForm.ProgressGauge.Style := npbstNormal;
+    WizardForm.ProgressGauge.Min := 0;
+    WizardForm.ProgressGauge.Max := 100;
+    WizardForm.ProgressGauge.Position := 0;
+    WizardForm.FilenameLabel.Caption := '';
+    MemoLog.Visible := True;
+    LogBase := '';
+
+    if ConQwen then
+    begin
+      EjecutarPasoConLog('[Dictado 1/3] Creando entorno Python 3.11 aislado...', BatDictado, '--paso1', 0, 12);
+      EjecutarPasoConLog('[Dictado 2/3] Instalando faster-whisper (CPU int8)...', BatDictado, '--paso2', 12, 28);
+      EjecutarPasoConLog('[Dictado 3/3] Descargando modelo Whisper small (~250 MB)...', BatDictado, '--paso3', 28, 45);
+      EjecutarPasoConLog('[Qwen3 1/3] Creando entorno Python 3.11 aislado...', BatQwen, '--paso1', 45, 55);
+      EjecutarPasoConLog('[Qwen3 2/3] Descargando PyTorch CUDA 12.4 (~2.5 GB)...', BatQwen, '--paso2', 55, 85);
+      EjecutarPasoConLog('[Qwen3 3/3] Instalando faster-qwen3-tts y soundfile...', BatQwen, '--paso3', 85, 100);
+    end
+    else
+    begin
+      EjecutarPasoConLog('[Dictado 1/3] Creando entorno Python 3.11 aislado...', BatDictado, '--paso1', 0, 25);
+      EjecutarPasoConLog('[Dictado 2/3] Instalando faster-whisper (CPU int8)...', BatDictado, '--paso2', 25, 65);
+      EjecutarPasoConLog('[Dictado 3/3] Descargando modelo Whisper small (~250 MB)...', BatDictado, '--paso3', 65, 100);
+    end;
+    AgregarLog('=== Instalacion de componentes completada ===');
   end;
 end;
 

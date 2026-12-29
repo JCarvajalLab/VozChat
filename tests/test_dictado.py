@@ -117,12 +117,14 @@ def test_diagnostico_incluye_dictado_es_y_en() -> None:
     item_es = next(i for i in res_off_es["items"] if i["id"] == "dictado")
     assert item_es["estado"] == "amarillo"
     assert item_es["accion"] == "instalar_dictado"
+    assert "C:/" not in item_es["mensaje"] and ".venv-" not in item_es["mensaje"]
 
     res_on_en = ejecutar_diagnostico(
         dispositivo_salida_id=None,
         dispositivo_monitor_id=None,
         edge_tts_ok=True,
         dispositivos=[],
+        qwen_info={"disponible": True, "ruta_instalacion": "C:/VozChat/.venv-qwen", "voces": []},
         dictado_info={"disponible": True, "ruta_instalacion": "C:/VozChat/.venv-whisper", "modelo": "small"},
         idioma="en",
     )
@@ -130,6 +132,9 @@ def test_diagnostico_incluye_dictado_es_y_en() -> None:
     assert item_en["estado"] == "verde"
     assert item_en["accion"] is None
     assert "Ready" in item_en["mensaje"]
+    assert "C:/" not in item_en["mensaje"] and ".venv-" not in item_en["mensaje"]
+    item_qwen = next(i for i in res_on_en["items"] if i["id"] == "qwen")
+    assert "C:/" not in item_qwen["mensaje"] and ".venv-" not in item_qwen["mensaje"]
 
 
 def test_gestor_dictado_tres_ciclos_consecutivos_y_48khz(tmp_path: Path) -> None:

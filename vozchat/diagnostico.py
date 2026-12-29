@@ -240,8 +240,8 @@ def ejecutar_diagnostico(
                 titulo=tx("Voces clonadas (Qwen3-TTS)", "Cloned voices (Qwen3-TTS)"),
                 estado="verde",
                 mensaje=tx(
-                    f"{len(qwen_voces)} clip(s) listos. Carpeta Qwen3: {qwen_ruta}{sufijo_gpu}",
-                    f"{len(qwen_voces)} clip(s) ready. Qwen3 folder: {qwen_ruta}{sufijo_gpu}",
+                    f"{len(qwen_voces)} clip(s) listos en voces/.",
+                    f"{len(qwen_voces)} clip(s) ready in voces/.",
                 ),
                 accion="desinstalar_qwen",
             )
@@ -253,8 +253,8 @@ def ejecutar_diagnostico(
                 titulo=tx("Voces clonadas (Qwen3-TTS)", "Cloned voices (Qwen3-TTS)"),
                 estado="info",
                 mensaje=tx(
-                    f"Qwen3 instalado en {qwen_ruta}; agrega un clip .wav/.mp3 en voces/.{sufijo_gpu}",
-                    f"Qwen3 installed at {qwen_ruta}; add a .wav/.mp3 clip in voces/.{sufijo_gpu}",
+                    "Qwen3 instalado. Agrega un clip .wav/.mp3 en voces/.",
+                    "Qwen3 installed. Add a .wav/.mp3 clip in voces/.",
                 ),
                 accion="desinstalar_qwen",
             )
@@ -266,8 +266,8 @@ def ejecutar_diagnostico(
                 titulo=tx("Voces clonadas (Qwen3-TTS)", "Cloned voices (Qwen3-TTS)"),
                 estado="amarillo",
                 mensaje=tx(
-                    f"Qwen3-TTS no instalado (opcional). Se instalará en: {qwen_ruta}{sufijo_gpu}",
-                    f"Qwen3-TTS not installed (optional). Will install at: {qwen_ruta}{sufijo_gpu}",
+                    "Qwen3-TTS no instalado (opcional, requiere GPU NVIDIA >= 4 GB VRAM).",
+                    "Qwen3-TTS not installed (optional, requires NVIDIA GPU >= 4 GB VRAM).",
                 ),
                 accion="descargar_qwen_bat",
                 url="/api/qwen/descargar-instalador",
@@ -276,7 +276,6 @@ def ejecutar_diagnostico(
 
     info_dictado = dictado_info or {}
     dictado_ok = bool(info_dictado.get("disponible", False))
-    dictado_ruta = str(info_dictado.get("ruta_instalacion", ".venv-whisper"))
     dictado_modelo = str(info_dictado.get("modelo", "small"))
     if dictado_ok:
         items.append(
@@ -285,8 +284,8 @@ def ejecutar_diagnostico(
                 titulo=tx("Dictado por voz (Whisper)", "Voice dictation (Whisper)"),
                 estado="verde",
                 mensaje=tx(
-                    f"Listo (modelo {dictado_modelo} · CPU int8). Carpeta: {dictado_ruta}",
-                    f"Ready ({dictado_modelo} model · CPU int8). Folder: {dictado_ruta}",
+                    f"Listo (modelo {dictado_modelo} · CPU int8).",
+                    f"Ready ({dictado_modelo} model · CPU int8).",
                 ),
             )
         )
@@ -297,8 +296,8 @@ def ejecutar_diagnostico(
                 titulo=tx("Dictado por voz (Whisper)", "Voice dictation (Whisper)"),
                 estado="amarillo",
                 mensaje=tx(
-                    f"No instalado (opcional, ~300 MB en CPU). Se instalará en: {dictado_ruta}",
-                    f"Not installed (optional, ~300 MB on CPU). Will install at: {dictado_ruta}",
+                    "No instalado (~300 MB en CPU).",
+                    "Not installed (~300 MB on CPU).",
                 ),
                 accion="instalar_dictado",
             )
