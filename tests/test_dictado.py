@@ -21,11 +21,17 @@ from vozchat.servidor import EstadoServidor, crear_app
 
 
 def _crear_venv_whisper_simulado(base: Path) -> Path:
+    import sys
+
     venv = base / ".venv-whisper"
-    py = venv / "Scripts" / "python.exe"
+    if sys.platform == "win32":
+        py = venv / "Scripts" / "python.exe"
+        pkg = venv / "Lib" / "site-packages" / "faster_whisper"
+    else:
+        py = venv / "bin" / "python"
+        pkg = venv / "lib" / "python3.11" / "site-packages" / "faster_whisper"
     py.parent.mkdir(parents=True, exist_ok=True)
     py.write_bytes(b"fake")
-    pkg = venv / "Lib" / "site-packages" / "faster_whisper"
     pkg.mkdir(parents=True, exist_ok=True)
     (pkg / "__init__.py").write_text("", encoding="utf-8")
     return venv
