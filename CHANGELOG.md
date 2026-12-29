@@ -18,7 +18,14 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
   - Modo mantenimiento al detectar una instalación previa: elegir entre **Actualizar / Reparar** o **Desinstalar VozChat**.
   - Detección automática de RAM del equipo (`GlobalMemoryStatusEx`) y GPU NVIDIA (`nvidia-smi`) para pre-marcar **Qwen3-TTS** solo cuando hay `>= 4 GB VRAM`.
   - Requisitos mínimos de RAM, VRAM e **internet requerido** visibles en la bienvenida del asistente.
-  - Suite ampliada a **81 pruebas (`pytest`)** en verde y `pip-audit` limpio.
+  - Registro en vivo (`TNewMemo`) y barra de progreso real por etapas (`0%–100%`) sin mostrar ventana negra de CMD.
+- **Previsualización local, Auto-transcripción Qwen3 y atajos (`vozchat/servidor.py`, `vozchat/audio/dictado.py`, `vozchat/web/`, `vozchat/__init__.py`):**
+  - Versión actualizada a `1.5.0` y documentación actualizada (`README.md`, `README.es.md`, guía rápida `?`).
+  - Botón **Probar** (`POST /api/previsualizar`) para escuchar la frase solo en audífonos/parlantes locales (nunca por VB-Cable) sin ensuciar el historial y calentando la caché SHA-256 para `Hablar ↵`.
+  - Botón **Auto-transcribir** en **Qwen3** (`POST /api/qwen/auto-transcribir`) para generar el `.txt` ICL de un clip `.wav`/`.mp3` usando Whisper local.
+  - Atajo `Alt+D` para iniciar/detener dictado y switch persistente **Hablar al terminar de dictar** en **Configuración**.
+  - Mensajes limpios en **Estado** sin rutas largas ni texto de GPU duplicado.
+  - Suite ampliada a **85 pruebas (`pytest`)** en verde y `pip-audit` limpio.
 
 ## [1.4.0] - 2026-12-10
 
