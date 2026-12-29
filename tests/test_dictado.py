@@ -128,7 +128,7 @@ def test_diagnostico_incluye_dictado_es_y_en() -> None:
     )
     item_en = next(i for i in res_on_en["items"] if i["id"] == "dictado")
     assert item_en["estado"] == "verde"
-    assert item_en["accion"] == "desinstalar_dictado"
+    assert item_en["accion"] is None
     assert "Ready" in item_en["mensaje"]
 
 

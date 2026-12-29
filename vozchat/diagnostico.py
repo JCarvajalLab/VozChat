@@ -288,7 +288,6 @@ def ejecutar_diagnostico(
                     f"Listo (modelo {dictado_modelo} · CPU int8). Carpeta: {dictado_ruta}",
                     f"Ready ({dictado_modelo} model · CPU int8). Folder: {dictado_ruta}",
                 ),
-                accion="desinstalar_dictado",
             )
         )
     else:

@@ -13,10 +13,24 @@ echo  Todo se instalara dentro de esta misma carpeta:
 echo    %~dp0.venv-whisper
 echo.
 echo  Tamano aproximado: ~300 MB (modelo small int8 en CPU).
-echo  Para desinstalarlo luego, usa la pestana Estado o el desinstalador.
+echo  Se requiere conexion a internet para la descarga inicial.
 echo.
 
+if exist ".venv-whisper\Scripts\python.exe" (
+    ".venv-whisper\Scripts\python.exe" -c "import faster_whisper" >nul 2>&1
+    if not errorlevel 1 (
+        echo [OK] Dictado por voz ya esta instalado en: %~dp0.venv-whisper
+        if "%MODO_AUTO%"=="0" pause
+        exit /b 0
+    )
+)
+
 if "%MODO_AUTO%"=="0" pause
+
+if exist ".tools\uv.exe" (
+    echo [1/3] Usando gestor portatil uv (Python 3.11 aislado)...
+    goto :usar_uv
+)
 
 python -c "import sys, venv" >nul 2>&1
 if not errorlevel 1 (
@@ -32,13 +46,12 @@ if not errorlevel 1 (
     goto :ok
 )
 
-echo [1/3] Python no detectado en PATH. Usando gestor portatil uv (Python 3.11)...
+echo [1/3] Python no detectado en PATH. Descargando gestor portatil uv (Python 3.11)...
 if not exist ".tools" mkdir ".tools"
-if not exist ".tools\uv.exe" (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile '.tools\uv.zip'; Expand-Archive -Path '.tools\uv.zip' -DestinationPath '.tools' -Force; Remove-Item '.tools\uv.zip' -Force"
-)
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile '.tools\uv.zip'; Expand-Archive -Path '.tools\uv.zip' -DestinationPath '.tools' -Force; Remove-Item '.tools\uv.zip' -Force"
 if not exist ".tools\uv.exe" goto :error_python
 
+:usar_uv
 echo [2/3] Creando entorno aislado Python 3.11 en .venv-whisper...
 ".tools\uv.exe" venv --python 3.11 .venv-whisper --seed
 if errorlevel 1 goto :error_venv

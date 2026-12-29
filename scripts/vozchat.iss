@@ -34,8 +34,7 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
-Name: "instalardictado"; Description: "Instalar dictado por voz offline (faster-whisper CPU, ~300 MB)"; GroupDescription: "Componentes de voz:"
-Name: "instalarqwen"; Description: "Instalar clonacion de voz Qwen3-TTS ahora (solo GPU NVIDIA >= 4 GB VRAM, ~4.5 GB)"; GroupDescription: "Componentes de voz:"; Flags: unchecked
+Name: "instalarqwen"; Description: "Instalar clonacion de voz Qwen3-TTS ahora (solo GPU NVIDIA >= 4 GB VRAM, ~4.5 GB)"; GroupDescription: "Componentes opcionales:"; Flags: unchecked
 
 [Files]
 Source: "..\dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -51,7 +50,7 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\instalar_dictado.bat"; Parameters: "--auto"; WorkingDir: "{app}"; StatusMsg: "Instalando dictado por voz offline (faster-whisper CPU, ~300 MB)..."; Tasks: instalardictado; Flags: waituntilterminated
+Filename: "{app}\instalar_dictado.bat"; Parameters: "--auto"; WorkingDir: "{app}"; StatusMsg: "Preparando dictado por voz offline (faster-whisper CPU, ~300 MB)..."; Flags: waituntilterminated
 Filename: "{app}\instalar_qwen.bat"; Parameters: "--auto"; WorkingDir: "{app}"; StatusMsg: "Instalando Qwen3-TTS y PyTorch CUDA (puede tardar varios minutos)..."; Tasks: instalarqwen; Flags: waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
@@ -82,6 +81,9 @@ var
   EsActualizacion: Boolean;
   VersionPrevia: String;
   RutaPrevia: String;
+  RutaDesinstalador: String;
+  PaginaMantenimiento: TInputOptionWizardPage;
+  CerrarParaDesinstalar: Boolean;
   RamTotalGB: Double;
   GpuNvidiaDetectada: Boolean;
   GpuNombre: String;
@@ -141,12 +143,15 @@ var
   Clave: String;
 begin
   Clave := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{7E8E6E41-4A1E-4D62-9F93-7B2C1B92A130}_is1';
+  RutaDesinstalador := '';
   Result := RegQueryStringValue(HKCU, Clave, 'InstallLocation', RutaPrevia)
          or RegQueryStringValue(HKLM, Clave, 'InstallLocation', RutaPrevia);
   if Result then
   begin
     if not RegQueryStringValue(HKCU, Clave, 'DisplayVersion', VersionPrevia) then
       RegQueryStringValue(HKLM, Clave, 'DisplayVersion', VersionPrevia);
+    if not RegQueryStringValue(HKCU, Clave, 'UninstallString', RutaDesinstalador) then
+      RegQueryStringValue(HKLM, Clave, 'UninstallString', RutaDesinstalador);
     if VersionPrevia = '' then
       VersionPrevia := 'anterior';
   end;
@@ -171,31 +176,83 @@ begin
     'Equipo detectado: RAM ' + RamTxt + ' · GPU: ' + GpuTxt + #13#10 +
     'Requisitos mínimos:' + #13#10 +
     '  • VozChat base (Edge/Piper): 4 GB RAM · ~150 MB disco' + #13#10 +
-    '  • + Dictado Whisper (CPU): 8 GB RAM rec. (4 GB mín.) · +300 MB disco' + #13#10 +
-    '  • + Qwen3-TTS (clonación): 8 GB RAM (16 GB rec.) · GPU NVIDIA >= 4 GB VRAM · +4.5 GB disco';
+    '  • Dictado Whisper (incluido, CPU): 8 GB RAM rec. (4 GB mín.) · +300 MB disco' + #13#10 +
+    '  • Qwen3-TTS (opcional): 8 GB RAM (16 GB rec.) · GPU NVIDIA >= 4 GB VRAM · +4.5 GB disco' + #13#10 +
+    '  • Internet: requerido al instalar (Dictado/Qwen3) y para voces online Edge TTS';
 end;
 
 procedure InitializeWizard;
+var
+  TextoActualizar: String;
 begin
   EsActualizacion := DetectarInstalacionPrevia;
+  CerrarParaDesinstalar := False;
   RamTotalGB := ObtenerRamGB;
   DetectarGpuNvidia;
   TareasPreajustadas := False;
 
   if EsActualizacion then
   begin
-    WizardForm.WelcomeLabel1.Caption := 'Actualizar {#MyAppName} a la versión {#MyAppVersion}';
+    WizardForm.WelcomeLabel1.Caption := 'Mantenimiento de {#MyAppName}';
     WizardForm.WelcomeLabel2.Caption :=
       'Se detectó una instalación existente de {#MyAppName} (' + VersionPrevia + ') en:' + #13#10 +
       RutaPrevia + #13#10 + #13#10 +
-      'Al continuar se actualizará la aplicación conservando tus voces, caché y Qwen3-TTS.' + #13#10 + #13#10 +
+      'En el siguiente paso podrás actualizar/reparar (conservando tus voces) o desinstalar.' + #13#10 + #13#10 +
       ResumenHardware;
+
+    PaginaMantenimiento := CreateInputOptionPage(
+      wpWelcome,
+      '{#MyAppName} ya está instalado',
+      'Se detectó {#MyAppName} (' + VersionPrevia + ') en tu equipo.',
+      'Elige qué acción deseas realizar:',
+      True,
+      False
+    );
+    if VersionPrevia = '{#MyAppVersion}' then
+      TextoActualizar := 'Reparar / Reinstalar {#MyAppName} {#MyAppVersion} (conserva tus voces y caché)'
+    else
+      TextoActualizar := 'Actualizar {#MyAppName} a {#MyAppVersion} (conserva tus voces y caché)';
+    PaginaMantenimiento.Add(TextoActualizar);
+    PaginaMantenimiento.Add('Desinstalar {#MyAppName} de este equipo');
+    PaginaMantenimiento.SelectedValueIndex := 0;
   end
   else
   begin
     WizardForm.WelcomeLabel2.Caption :=
       'Este asistente instalará {#MyAppName} {#MyAppVersion} en tu equipo.' + #13#10 + #13#10 +
       ResumenHardware;
+  end;
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  UninsExe: String;
+  ResultCode: Integer;
+begin
+  Result := True;
+  if EsActualizacion and (CurPageID = PaginaMantenimiento.ID) and (PaginaMantenimiento.SelectedValueIndex = 1) then
+  begin
+    UninsExe := RemoveQuotes(Trim(RutaDesinstalador));
+    if (UninsExe <> '') and FileExists(UninsExe) then
+    begin
+      Exec(UninsExe, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+      CerrarParaDesinstalar := True;
+      WizardForm.Close;
+    end
+    else
+    begin
+      MsgBox('No se encontró el desinstalador en:' + #13#10 + UninsExe, mbError, MB_OK);
+    end;
+    Result := False;
+  end;
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+  if CerrarParaDesinstalar then
+  begin
+    Cancel := True;
+    Confirm := False;
   end;
 end;
 

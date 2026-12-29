@@ -10,13 +10,15 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 ### Added
 - **Dictado por voz offline con `faster-whisper` (`vozchat/audio/_whisper_worker.py`, `vozchat/audio/dictado.py`, `vozchat/rutas.py`):**
   - Entorno aislado `.venv-whisper` (CPU `int8`, modelo `small`) con worker persistente, segmentación por pausas (VAD RMS), puntuación automática ES/EN y tap de audio en `MezcladorMicrofono` para silenciar temporalmente el micrófono real hacia VB-Cable mientras se dicta.
-  - Botón **Dictar** junto a la caja de texto y fila **Dictado por voz (Whisper)** en **Estado** con botones **Instalar**, **Cancelar instalación** y **Desinstalar** (con barra de progreso).
+  - Botón **Dictar** junto a la caja de texto y fila **Dictado por voz (Whisper)** en **Estado** (con botón **Instalar dictado** + barra de progreso solo si falta en modo portable).
   - Endpoints autenticados: `/api/dictado/estado`, `/api/dictado/iniciar`, `/api/dictado/detener`, `/api/dictado/instalar`, `/api/dictado/cancelar-instalacion`, `/api/dictado/progreso` y `/api/dictado/desinstalar`.
+  - Boost de vocabulario gamer y términos de `diccionario.json` en `initial_prompt`, preservando pausas naturales (`min_silence_duration_ms=1200`), vista previa en vivo (`beam_size=1`) con pasada final (`beam_size=2`) y blindaje UTF-8/ASCII.
 - **Instalador Windows inteligente (`scripts/vozchat.iss`, `instalar_dictado.bat`, `scripts/compilar_exe.ps1`, `VozChat.spec`):**
-  - Tarea de **Dictado por voz offline** marcada por defecto usando `uv.exe` portátil.
+  - Dictado por voz offline instalado de forma **obligatoria** priorizando `uv.exe` portátil (Python 3.11 aislado e idempotente).
+  - Modo mantenimiento al detectar una instalación previa: elegir entre **Actualizar / Reparar** o **Desinstalar VozChat**.
   - Detección automática de RAM del equipo (`GlobalMemoryStatusEx`) y GPU NVIDIA (`nvidia-smi`) para pre-marcar **Qwen3-TTS** solo cuando hay `>= 4 GB VRAM`.
-  - Requisitos mínimos de RAM y VRAM visibles en la bienvenida del asistente.
-  - Suite ampliada a **77 pruebas (`pytest`)** en verde y `pip-audit` limpio.
+  - Requisitos mínimos de RAM, VRAM e **internet requerido** visibles en la bienvenida del asistente.
+  - Suite ampliada a **81 pruebas (`pytest`)** en verde y `pip-audit` limpio.
 
 ## [1.4.0] - 2026-12-10
 
