@@ -33,6 +33,13 @@ from vozchat.actualizaciones import (
     es_url_release_valida,
     estado_version_qwen,
 )
+from vozchat.audio.dictado import (
+    GestorDictado,
+    cerrar_worker_whisper,
+    dictado_disponible,
+    estado_instalacion_dictado,
+    transcribir_archivo_audio,
+)
 from vozchat.audio.dispositivos import (
     buscar_vb_cable,
     listar_dispositivos_entrada,
@@ -43,7 +50,9 @@ from vozchat.audio.mezclador import MezcladorMicrofono
 from vozchat.audio.reproductor import (
     ErrorReproduccion,
     calcular_nivel_audio,
+    detener_reproduccion,
     normalizar_audio,
+    reproducir_pcm,
 )
 from vozchat.cache import CacheAudio
 from vozchat.cola import ColaMensajes, ElementoCola
@@ -62,8 +71,10 @@ from vozchat.rutas import (
     carpeta_qwen,
     carpeta_voces,
     carpeta_web,
+    carpeta_whisper,
     directorio_datos,
     directorio_recursos,
+    ruta_worker_whisper,
 )
 from vozchat.tts.edge import (
     AudioGenerado,
@@ -124,12 +135,15 @@ class EstadoServidor:
     sintesis_motor_activo: str = "tts"
     idioma_ui: Literal["es", "en"] = "es"
     filtro_voces: str = "es"
+    hablar_al_dictar: bool = False
+    previsualizando: bool = False
     cache_dir: Path | None = field(default_factory=carpeta_cache)
     frases_path: Path = field(default_factory=lambda: carpeta_cache() / "frases_rapidas.json")
     diccionario_path: Path = field(default_factory=lambda: carpeta_cache() / "diccionario.json")
     preferencias_path: Path = field(default_factory=lambda: carpeta_cache() / "preferencias.json")
     voces_dir: Path = field(default_factory=carpeta_voces)
     qwen_dir: Path = field(default_factory=carpeta_qwen)
+    whisper_dir: Path = field(default_factory=carpeta_whisper)
     on_top_callback: Callable[[bool], None] | None = None
     minimizar_callback: Callable[[], None] | None = None
     salir_callback: Callable[[], None] | None = None
@@ -146,6 +160,17 @@ class EstadoServidor:
     )
     qwen_install_proc: subprocess.Popen[bytes] | None = field(default=None, repr=False)
     qwen_install_cancelada: threading.Event = field(default_factory=threading.Event, repr=False)
+    whisper_progreso: dict[str, object] = field(
+        default_factory=lambda: {
+            "activo": False,
+            "porcentaje": 0,
+            "mensaje": "",
+            "error": None,
+        }
+    )
+    whisper_install_proc: subprocess.Popen[bytes] | None = field(default=None, repr=False)
+    whisper_install_cancelada: threading.Event = field(default_factory=threading.Event, repr=False)
+    dictado: GestorDictado = field(default_factory=GestorDictado, repr=False)
     historial: deque[dict[str, str]] = field(default_factory=lambda: deque(maxlen=30))
     voces_cache: list[dict[str, object]] | None = None
     voces_globales_cache: list[dict[str, object]] | None = None
@@ -196,6 +221,9 @@ class EstadoServidor:
             filtro = datos.get("filtro_voces")
             if isinstance(filtro, str) and filtro.strip():
                 self.filtro_voces = filtro.strip().lower()
+            hablar_dict = datos.get("hablar_al_dictar")
+            if isinstance(hablar_dict, bool):
+                self.hablar_al_dictar = hablar_dict
 
     def guardar_preferencias(self) -> None:
         try:
@@ -205,6 +233,7 @@ class EstadoServidor:
                     {
                         "idioma_ui": self.idioma_ui,
                         "filtro_voces": self.filtro_voces,
+                        "hablar_al_dictar": self.hablar_al_dictar,
                     },
                     ensure_ascii=False,
                     indent=2,
@@ -239,6 +268,7 @@ class SolicitudConfig(BaseModel):
     qwen_motor: Literal["faster", "standard"] | None = None
     idioma_ui: Literal["es", "en"] | None = None
     filtro_voces: str | None = None
+    hablar_al_dictar: bool | None = None
 
 
 class SolicitudFrases(BaseModel):
@@ -258,8 +288,16 @@ class SolicitudTextoQwen(BaseModel):
     ref_text: str = Field(default="", max_length=1500)
 
 
+class SolicitudAutoTranscribirQwen(BaseModel):
+    nombre_voz: str = Field(..., min_length=1, max_length=200)
+
+
 class SolicitudOrtografia(BaseModel):
     texto: str = Field(default="", max_length=2000)
+
+
+class SolicitudDictado(BaseModel):
+    idioma: Literal["auto", "es", "en"] = "auto"
 
 
 def _buscar_python_real() -> str | None:
@@ -403,6 +441,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
         piper_ok = piper_disponible([estado_actual.voces_dir, RAIZ_DIR / "modelos_piper"])
         qwen_info = estado_qwen(estado_actual.voces_dir)
+        dictado_info = estado_instalacion_dictado(estado_actual.whisper_dir)
         diagnostico = ejecutar_diagnostico(
             dispositivo_salida_id=estado_actual.salida_id,
             dispositivo_monitor_id=estado_actual.monitor_id,
@@ -412,6 +451,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             qwen_info=qwen_info,
             microfono_nombre=micro_activo.nombre if micro_activo else None,
             microfono_silenciado=estado_actual.microfono_silenciado,
+            dictado_info=dictado_info,
             idioma=estado_actual.idioma_ui,
         )
 
@@ -434,12 +474,16 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "atajo_activo": estado_actual.atajo_activo,
                 "idioma_ui": estado_actual.idioma_ui,
                 "filtro_voces": estado_actual.filtro_voces,
+                "hablar_al_dictar": estado_actual.hablar_al_dictar,
                 "max_text_length": estado_actual.config.max_text_length,
             },
             "qwen": qwen_info,
+            "dictado": dictado_info,
             "cola": {
                 "pendientes": estado_actual.cola.pendientes(),
-                "reproduciendo": estado_actual.cola.esta_reproduciendo(),
+                "reproduciendo": (
+                    estado_actual.cola.esta_reproduciendo() or estado_actual.previsualizando
+                ),
             },
             "frases_rapidas": list(estado_actual.frases_rapidas),
             "diccionario": dict(estado_actual.diccionario),
@@ -473,7 +517,9 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     async def obtener_estado_cola() -> dict[str, object]:
         return {
             "pendientes": estado_actual.cola.pendientes(),
-            "reproduciendo": estado_actual.cola.esta_reproduciendo(),
+            "reproduciendo": (
+                estado_actual.cola.esta_reproduciendo() or estado_actual.previsualizando
+            ),
             "sintetizando": estado_actual.sintesis_en_curso,
         }
 
@@ -707,6 +753,116 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             "historial": list(estado_actual.historial),
         }
 
+    def _resolver_dispositivo_preview() -> tuple[int, str]:
+        dispositivos = listar_dispositivos_salida()
+        por_id = {d.indice: d for d in dispositivos}
+        salida_dev = por_id.get(estado_actual.salida_id) if estado_actual.salida_id is not None else None
+        salida_es_cable = bool(salida_dev and salida_dev.es_vb_cable)
+
+        if estado_actual.monitor_id is not None:
+            mon = por_id.get(estado_actual.monitor_id)
+            if mon is not None and not mon.es_vb_cable and not (salida_es_cable and mon.indice == estado_actual.salida_id):
+                return mon.indice, mon.nombre
+
+        candidatos = [d for d in dispositivos if not d.es_vb_cable and not d.es_virtual]
+        for dev in candidatos:
+            if dev.es_predeterminado:
+                return dev.indice, dev.nombre
+        if candidatos:
+            return candidatos[0].indice, candidatos[0].nombre
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                "No local speaker or headphone output found (other than VB-Cable) to preview."
+                if estado_actual.idioma_ui == "en"
+                else "No se encontró un altavoz o audífono local distinto de VB-Cable para probar."
+            ),
+        )
+
+    @app.post("/api/previsualizar", dependencies=[Depends(verificar_token)])
+    async def api_previsualizar(body: SolicitudHablar) -> dict[str, object]:
+        try:
+            texto_limpio = validar_texto(
+                body.texto, max_length=estado_actual.config.max_text_length
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        if not estado_actual.limitador.permitir():
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Demasiados mensajes seguidos. Espera un segundo.",
+            )
+
+        if estado_actual.modo_motor == "qwen" and not estado_actual.voz_qwen:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Seleccione la voz clonada.",
+            )
+
+        preview_id, preview_nombre = _resolver_dispositivo_preview()
+        voz = body.voz or estado_actual.voz
+        velocidad = body.velocidad if body.velocidad is not None else estado_actual.velocidad
+        volumen = body.volumen if body.volumen is not None else estado_actual.volumen
+
+        estado_actual.hablar_epoch += 1
+        mi_epoch = estado_actual.hablar_epoch
+        texto_sintesis = aplicar_diccionario(texto_limpio, estado_actual.diccionario)
+
+        inicio = time.perf_counter()
+        estado_actual.sintesis_en_curso = True
+        estado_actual.sintesis_motor_activo = "qwen" if estado_actual.voz_qwen else "tts"
+        try:
+            audio, motor, desde_cache = await _sintetizar_con_respaldo(
+                texto_sintesis, voz=voz, velocidad=velocidad
+            )
+        except HTTPException:
+            if mi_epoch != estado_actual.hablar_epoch:
+                return {"ok": True, "cancelado": True}
+            raise
+        finally:
+            estado_actual.sintesis_en_curso = False
+
+        if mi_epoch != estado_actual.hablar_epoch:
+            return {"ok": True, "cancelado": True}
+
+        tiempo_s = round(time.perf_counter() - inicio, 2)
+        audio_eq = AudioGenerado(
+            muestras=normalizar_audio(audio.muestras),
+            frecuencia=audio.frecuencia,
+        )
+
+        try:
+            detener_reproduccion()
+        except ErrorReproduccion:
+            pass
+
+        def _reproducir_preview() -> None:
+            estado_actual.previsualizando = True
+            try:
+                reproducir_pcm(
+                    audio_eq.muestras,
+                    audio_eq.frecuencia,
+                    dispositivo=preview_id,
+                    bloquear=True,
+                    volumen=volumen,
+                    obtener_volumen=lambda: estado_actual.volumen,
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(f"[VozChat preview] {exc}", flush=True)
+            finally:
+                estado_actual.previsualizando = False
+
+        threading.Thread(target=_reproducir_preview, daemon=True).start()
+        return {
+            "ok": True,
+            "cancelado": False,
+            "motor": motor,
+            "desde_cache": desde_cache,
+            "tiempo_s": tiempo_s,
+            "dispositivo": preview_nombre,
+        }
+
     @app.post("/api/probar", dependencies=[Depends(verificar_token)])
     async def api_probar() -> dict[str, object]:
         nivel, pendientes, motor, _, _, _ = await _sintetizar_y_reproducir(
@@ -726,12 +882,19 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     @app.post("/api/detener", dependencies=[Depends(verificar_token)])
     async def api_detener() -> dict[str, object]:
         habia_reproduccion = (
-            estado_actual.cola.esta_reproduciendo() or estado_actual.cola.pendientes() > 0
+            estado_actual.cola.esta_reproduciendo()
+            or estado_actual.cola.pendientes() > 0
+            or estado_actual.previsualizando
         )
         habia_sintesis = estado_actual.sintesis_en_curso
         estado_actual.hablar_epoch += 1
         estado_actual.sintesis_en_curso = False
+        estado_actual.previsualizando = False
         estado_actual.cola.limpiar_y_detener()
+        try:
+            detener_reproduccion()
+        except ErrorReproduccion:
+            pass
         if habia_sintesis and estado_actual.sintesis_motor_activo == "qwen":
             await to_thread.run_sync(detener_worker_qwen)
         return {
@@ -834,6 +997,9 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             if nuevo_filtro != estado_actual.filtro_voces:
                 estado_actual.filtro_voces = nuevo_filtro
                 prefs_cambiadas = True
+        if body.hablar_al_dictar is not None and body.hablar_al_dictar != estado_actual.hablar_al_dictar:
+            estado_actual.hablar_al_dictar = body.hablar_al_dictar
+            prefs_cambiadas = True
         if prefs_cambiadas:
             estado_actual.guardar_preferencias()
 
@@ -854,6 +1020,7 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
                 "siempre_visible": estado_actual.siempre_visible,
                 "idioma_ui": estado_actual.idioma_ui,
                 "filtro_voces": estado_actual.filtro_voces,
+                "hablar_al_dictar": estado_actual.hablar_al_dictar,
             },
         }
 
@@ -892,6 +1059,48 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             "ok": True,
             "nombre_voz": body.nombre_voz.strip(),
             "ref_text": body.ref_text.strip(),
+        }
+
+    @app.post("/api/qwen/auto-transcribir", dependencies=[Depends(verificar_token)])
+    async def api_auto_transcribir_qwen(body: SolicitudAutoTranscribirQwen) -> dict[str, object]:
+        """Usa Whisper local para transcribir un clip de voces/ y guardar su .txt ICL."""
+        nombre = body.nombre_voz.strip()
+        voces = buscar_voces_qwen(estado_actual.voces_dir)
+        voz = next((v for v in voces if v.nombre == nombre), None)
+        if voz is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No se encontró el clip '{nombre}' (.wav/.mp3) en voces/.",
+            )
+        if not dictado_disponible(estado_actual.whisper_dir):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Whisper is not installed. Install it from the Status tab."
+                    if estado_actual.idioma_ui == "en"
+                    else "Whisper no está instalado. Instálalo desde la pestaña Estado."
+                ),
+            )
+        try:
+            texto = await to_thread.run_sync(
+                transcribir_archivo_audio,
+                voz.ruta_audio,
+                estado_actual.whisper_dir,
+                estado_actual.idioma_ui,
+                list(estado_actual.diccionario.keys()),
+            )
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Error al transcribir el clip: {exc}",
+            ) from exc
+
+        if texto.strip():
+            guardar_texto_referencia_qwen(nombre, texto, estado_actual.voces_dir)
+        return {
+            "ok": True,
+            "nombre_voz": nombre,
+            "ref_text": texto.strip(),
         }
 
     @app.get("/api/frases", dependencies=[Depends(verificar_token)])
@@ -956,6 +1165,8 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
 
     @app.post("/api/sistema/salir", dependencies=[Depends(verificar_token)])
     async def api_salir_app() -> dict[str, bool]:
+        estado_actual.dictado.detener(mezclador=estado_actual.mezclador)
+        await to_thread.run_sync(cerrar_worker_whisper)
         estado_actual.cola.limpiar_y_detener()
         estado_actual.mezclador.detener()
         await to_thread.run_sync(detener_worker_qwen)
@@ -1244,7 +1455,10 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
         except Exception:  # noqa: BLE001
             pass
 
-    def _obtener_uv_exe() -> Path | None:
+    def _obtener_uv_exe(
+        cancelada: threading.Event | None = None,
+        al_progreso: Callable[[int, str], None] | None = None,
+    ) -> Path | None:
         local_uv = estado_actual.qwen_dir.parent / ".tools" / "uv.exe"
         if local_uv.is_file():
             return local_uv
@@ -1257,21 +1471,26 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
             import zipfile
 
             en = estado_actual.idioma_ui == "en"
-            estado_actual.qwen_progreso = {
-                "activo": True,
-                "porcentaje": 3,
-                "mensaje": (
-                    "Downloading portable Python 3.11 manager (uv)..."
-                    if en
-                    else "Descargando gestor Python 3.11 portátil (uv)..."
-                ),
-                "error": None,
-            }
+            msg = (
+                "Downloading portable Python 3.11 manager (uv)..."
+                if en
+                else "Descargando gestor Python 3.11 portátil (uv)..."
+            )
+            if al_progreso is not None:
+                al_progreso(3, msg)
+            else:
+                estado_actual.qwen_progreso = {
+                    "activo": True,
+                    "porcentaje": 3,
+                    "mensaje": msg,
+                    "error": None,
+                }
             local_uv.parent.mkdir(parents=True, exist_ok=True)
             url_uv = "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip"
             with urllib.request.urlopen(url_uv, timeout=30) as resp:  # noqa: S310
                 datos = resp.read()
-            if estado_actual.qwen_install_cancelada.is_set():
+            ev = cancelada or estado_actual.qwen_install_cancelada
+            if ev.is_set():
                 return None
             with zipfile.ZipFile(io.BytesIO(datos)) as zf:
                 for miembro in zf.namelist():
@@ -1525,5 +1744,238 @@ def crear_app(estado: EstadoServidor | None = None) -> FastAPI:
     async def api_abrir_vbcable() -> dict[str, object]:
         webbrowser.open(URL_DESCARGA_VBCABLE)
         return {"ok": True, "url": URL_DESCARGA_VBCABLE}
+
+    def _ejecutar_paso_whisper(
+        cmd: list[str],
+        pct_inicio: int,
+        pct_fin: int,
+        msg: str,
+        duracion_est_s: float = 15.0,
+    ) -> None:
+        if estado_actual.whisper_install_cancelada.is_set():
+            raise InterruptedError("Instalación cancelada por el usuario.")
+        estado_actual.whisper_progreso = {
+            "activo": True,
+            "porcentaje": pct_inicio,
+            "mensaje": msg,
+            "error": None,
+        }
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=_SUBPROCESS_FLAGS,
+        )
+        estado_actual.whisper_install_proc = proc
+        t0 = time.monotonic()
+        try:
+            while proc.poll() is None:
+                if estado_actual.whisper_install_cancelada.is_set():
+                    _matar_arbol_proceso(proc)
+                    raise InterruptedError("Instalación cancelada por el usuario.")
+                transcurrido = time.monotonic() - t0
+                avance = 1.0 - (2.718281828 ** (-transcurrido / max(2.0, duracion_est_s)))
+                pct = min(pct_fin - 1, pct_inicio + int((pct_fin - pct_inicio) * avance))
+                estado_actual.whisper_progreso = {
+                    "activo": True,
+                    "porcentaje": pct,
+                    "mensaje": msg,
+                    "error": None,
+                }
+                time.sleep(0.35)
+            if estado_actual.whisper_install_cancelada.is_set():
+                raise InterruptedError("Instalación cancelada por el usuario.")
+            if proc.returncode != 0:
+                raise subprocess.CalledProcessError(proc.returncode, cmd)
+        finally:
+            if estado_actual.whisper_install_proc is proc:
+                estado_actual.whisper_install_proc = None
+
+    def _instalar_whisper_worker() -> None:
+        whisper_dir = estado_actual.whisper_dir
+        python_sys = _buscar_python_real()
+
+        def _set_uv(pct: int, msg: str) -> None:
+            estado_actual.whisper_progreso = {
+                "activo": True,
+                "porcentaje": pct,
+                "mensaje": msg,
+                "error": None,
+            }
+
+        uv_exe = None if python_sys else _obtener_uv_exe(
+            cancelada=estado_actual.whisper_install_cancelada,
+            al_progreso=_set_uv,
+        )
+        if not python_sys and not uv_exe:
+            en = estado_actual.idioma_ui == "en"
+            estado_actual.whisper_progreso = {
+                "activo": False,
+                "porcentaje": 0,
+                "mensaje": "",
+                "error": (
+                    "Python 3.11 was not found and portable uv could not be downloaded."
+                    if en
+                    else "No se encontró Python 3.11 ni se pudo descargar el gestor portátil uv."
+                ),
+            }
+            return
+
+        marcador = whisper_dir / ".instalando"
+        try:
+            whisper_dir.mkdir(parents=True, exist_ok=True)
+            marcador.write_text("1", encoding="utf-8")
+
+            cmd_venv = (
+                [python_sys, "-m", "venv", str(whisper_dir)]
+                if python_sys
+                else [str(uv_exe), "venv", "--python", "3.11", str(whisper_dir), "--seed"]
+            )
+            _ejecutar_paso_whisper(
+                cmd_venv,
+                5,
+                22,
+                "Creando entorno aislado Python 3.11 (.venv-whisper)...",
+                duracion_est_s=10.0 if uv_exe else 6.0,
+            )
+            py_whisper = str(whisper_dir / "Scripts" / "python.exe")
+            pip_whisper = str(whisper_dir / "Scripts" / "pip.exe")
+
+            _ejecutar_paso_whisper(
+                [py_whisper, "-m", "pip", "install", "--upgrade", "pip", "-q"],
+                22,
+                32,
+                "Actualizando pip en .venv-whisper...",
+                duracion_est_s=6.0,
+            )
+            _ejecutar_paso_whisper(
+                [pip_whisper, "install", "faster-whisper"],
+                32,
+                68,
+                "Instalando faster-whisper (CPU int8)...",
+                duracion_est_s=28.0,
+            )
+
+            worker_script = ruta_worker_whisper()
+            if worker_script.is_file():
+                _ejecutar_paso_whisper(
+                    [py_whisper, str(worker_script), "--modelo", "small", "--preload-only"],
+                    68,
+                    99,
+                    "Descargando modelo Whisper small (~250 MB)...",
+                    duracion_est_s=30.0,
+                )
+
+            if marcador.exists():
+                marcador.unlink()
+            estado_actual.whisper_progreso = {
+                "activo": False,
+                "porcentaje": 100,
+                "mensaje": "Dictado por voz (Whisper) instalado correctamente.",
+                "error": None,
+            }
+        except InterruptedError:
+            shutil.rmtree(whisper_dir, ignore_errors=True)
+            estado_actual.whisper_progreso = {
+                "activo": False,
+                "porcentaje": 0,
+                "mensaje": "Instalación cancelada y archivos eliminados.",
+                "error": None,
+            }
+        except Exception as exc:  # noqa: BLE001
+            shutil.rmtree(whisper_dir, ignore_errors=True)
+            estado_actual.whisper_progreso = {
+                "activo": False,
+                "porcentaje": 0,
+                "mensaje": "",
+                "error": f"Error al instalar Dictado (Whisper): {exc}",
+            }
+        finally:
+            if marcador.exists():
+                try:
+                    marcador.unlink()
+                except OSError:
+                    pass
+
+    @app.get("/api/dictado/estado", dependencies=[Depends(verificar_token)])
+    async def api_estado_dictado() -> dict[str, object]:
+        return estado_actual.dictado.consumir_estado(estado_actual.whisper_dir)
+
+    @app.post("/api/dictado/iniciar", dependencies=[Depends(verificar_token)])
+    async def api_iniciar_dictado(solicitud: SolicitudDictado) -> dict[str, object]:
+        try:
+            return await to_thread.run_sync(
+                estado_actual.dictado.iniciar,
+                estado_actual.whisper_dir,
+                estado_actual.microfono_id,
+                solicitud.idioma,
+                estado_actual.mezclador,
+                list(estado_actual.diccionario.keys()),
+            )
+        except RuntimeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+
+    @app.post("/api/dictado/detener", dependencies=[Depends(verificar_token)])
+    async def api_detener_dictado() -> dict[str, object]:
+        return await to_thread.run_sync(
+            estado_actual.dictado.detener,
+            estado_actual.mezclador,
+        )
+
+    @app.post("/api/dictado/instalar", dependencies=[Depends(verificar_token)])
+    async def api_instalar_dictado() -> dict[str, object]:
+        if estado_actual.whisper_progreso.get("activo"):
+            return {"ok": True, "progreso": estado_actual.whisper_progreso}
+        estado_actual.whisper_install_cancelada.clear()
+        estado_actual.whisper_progreso = {
+            "activo": True,
+            "porcentaje": 5,
+            "mensaje": "Iniciando instalación de Dictado (Whisper)...",
+            "error": None,
+        }
+        threading.Thread(target=_instalar_whisper_worker, daemon=True).start()
+        return {"ok": True, "progreso": estado_actual.whisper_progreso}
+
+    @app.post("/api/dictado/cancelar-instalacion", dependencies=[Depends(verificar_token)])
+    async def api_cancelar_instalacion_dictado() -> dict[str, object]:
+        estado_actual.whisper_install_cancelada.set()
+        _matar_arbol_proceso(estado_actual.whisper_install_proc)
+        estado_actual.whisper_install_proc = None
+        if estado_actual.whisper_dir.exists():
+            shutil.rmtree(estado_actual.whisper_dir, ignore_errors=True)
+        estado_actual.whisper_progreso = {
+            "activo": False,
+            "porcentaje": 0,
+            "mensaje": "Instalación cancelada y archivos eliminados.",
+            "error": None,
+        }
+        return {"ok": True, "progreso": estado_actual.whisper_progreso}
+
+    @app.get("/api/dictado/progreso", dependencies=[Depends(verificar_token)])
+    async def api_progreso_dictado() -> dict[str, object]:
+        return dict(estado_actual.whisper_progreso)
+
+    @app.post("/api/dictado/desinstalar", dependencies=[Depends(verificar_token)])
+    async def api_desinstalar_dictado() -> dict[str, object]:
+        estado_actual.dictado.detener(mezclador=estado_actual.mezclador)
+        await to_thread.run_sync(cerrar_worker_whisper)
+        if estado_actual.whisper_dir.exists():
+            try:
+                shutil.rmtree(estado_actual.whisper_dir)
+            except OSError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"No se pudo borrar {estado_actual.whisper_dir}: {exc}",
+                ) from exc
+        estado_actual.whisper_progreso = {
+            "activo": False,
+            "porcentaje": 0,
+            "mensaje": "",
+            "error": None,
+        }
+        return {"ok": True}
 
     return app

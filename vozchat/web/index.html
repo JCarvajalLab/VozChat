@@ -6,7 +6,7 @@
   <meta name="vozchat-token" content="__VOZCHAT_TOKEN__">
   <title>VozChat — Habla por VB-Cable</title>
   <link rel="icon" type="image/png" href="/static/logo.png">
-  <link rel="stylesheet" href="/static/styles.css?v=1.4.2">
+  <link rel="stylesheet" href="/static/styles.css?v=1.5.2">
 </head>
 <body>
   <div class="app-shell">
@@ -15,7 +15,7 @@
         <img src="/static/logo.png" alt="Logo de VozChat" class="brand-logo" width="38" height="38">
         <div>
           <h1>VozChat</h1>
-          <p class="subtitle">Puente de voz local para VB-Cable</p>
+          <p class="subtitle">Escribe y habla por tu micrófono virtual</p>
         </div>
       </div>
 
@@ -25,13 +25,13 @@
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
             <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
           </svg>
-          <span>TTS</span>
+          <span>Voces</span>
         </button>
         <button id="tab-qwen" class="tab-btn" type="button" role="tab" aria-selected="false">
           <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/>
           </svg>
-          <span>Qwen3</span>
+          <span>Clonar voz</span>
         </button>
         <button id="tab-estado" class="tab-btn" type="button" role="tab" aria-selected="false">
           <span id="estado-pill-dot" class="dot dot-neutro" aria-hidden="true"></span>
@@ -93,7 +93,7 @@
     <main id="vista-escribir" class="workspace-grid">
       <section class="left-column">
         <div id="qwen-no-instalado" class="qwen-missing-banner hidden">
-          <span>Qwen3-TTS no está instalado. Para habilitarlo debes instalar Qwen3 desde la pestaña Estado.</span>
+          <span>La clonación de voz no está instalada. Puedes instalarla desde la pestaña Estado.</span>
           <button id="btn-qwen-ir-estado" class="btn btn-secondary btn-xs" type="button">Ir a Estado</button>
         </div>
 
@@ -142,6 +142,22 @@
               <span id="feedback-msg" class="feedback-msg" aria-live="polite"></span>
             </div>
             <div class="composer-actions">
+              <button id="btn-dictar" class="btn btn-secondary btn-dictar" type="button" title="Dictar por voz (Alt+D · Whisper offline)" aria-pressed="false">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                  <line x1="12" y1="19" x2="12" y2="22"/>
+                  <line x1="8" y1="22" x2="16" y2="22"/>
+                </svg>
+                <span>Dictar</span>
+              </button>
+              <button id="btn-previsualizar" class="btn btn-secondary btn-previsualizar" type="button" title="Escuchar solo en tus audífonos/parlantes (no sale por VB-Cable)">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
+                  <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
+                </svg>
+                <span>Probar</span>
+              </button>
               <button id="btn-detener" class="btn btn-secondary" type="button" title="Detener audio y síntesis (Esc)" disabled>
                 <svg class="ui-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <rect x="6" y="6" width="12" height="12" rx="2"/>
@@ -165,7 +181,7 @@
             <div id="grupo-qwen-controles" class="mode-panel control-wide hidden">
               <div class="controls-grid">
                 <div class="control-group control-wide">
-                  <label for="select-qwen">Voz clonada (Qwen3-TTS 0.6B)</label>
+                  <label for="select-qwen">Voz personalizada</label>
                   <div class="rvc-row">
                     <select id="select-qwen" class="is-placeholder">
                       <option value="">Seleccionar un clip</option>
@@ -178,14 +194,15 @@
                       </svg>
                     </button>
                   </div>
-                  <p id="qwen-hint" class="hint mode-hint">Usa un clip limpio de 3–15 s (.wav o .mp3) en voces/.</p>
+                  <p id="qwen-hint" class="hint mode-hint">Usa un audio limpio de 3–15 s (.wav o .mp3) en voces/.</p>
                 </div>
 
                 <div id="qwen-ref-bloque" class="control-group control-wide hidden">
                   <label for="input-qwen-ref-text">Transcripción exacta del clip (opcional — mejora el acento)</label>
 
-                  <div id="qwen-ref-sin-txt" class="hidden">
+                  <div id="qwen-ref-sin-txt" class="qwen-ref-btn-row hidden">
                     <button id="btn-agregar-qwen-txt" class="btn btn-secondary btn-xs" type="button">Agregar texto del clip</button>
+                    <button id="btn-auto-qwen-txt" class="btn btn-primary btn-xs" type="button" title="Usa Whisper local para transcribir automáticamente el clip">Auto-transcribir</button>
                   </div>
 
                   <div id="qwen-ref-preview" class="qwen-ref-preview hidden">
@@ -196,6 +213,7 @@
                   <div id="qwen-ref-editor" class="qwen-ref-editor hidden">
                     <textarea id="input-qwen-ref-text" rows="2" maxlength="1500" placeholder="Escribe exactamente lo que dice el audio del clip..."></textarea>
                     <div class="qwen-ref-actions">
+                      <button id="btn-auto-qwen-editor" class="btn btn-secondary btn-xs qwen-auto-left" type="button" title="Usa Whisper local para transcribir automáticamente el clip">Auto-transcribir</button>
                       <button id="btn-cancelar-qwen-txt" class="btn btn-ghost btn-xs" type="button">Cancelar</button>
                       <button id="btn-guardar-qwen-txt" class="btn btn-primary btn-xs" type="button">Guardar</button>
                     </div>
@@ -207,7 +225,7 @@
             <!-- Voz base (visible en TTS; oculta en Qwen3) -->
             <div id="grupo-voz-base" class="control-group control-wide">
               <div class="voice-label-row">
-                <label id="lbl-voz-base" for="select-voz">Voz base</label>
+                <label id="lbl-voz-base" for="select-voz">Voz</label>
                 <select id="select-filtro-voces" class="voice-filter-select" aria-label="Idioma de voces">
                   <option value="es" selected>Español</option>
                   <option value="en">English</option>
@@ -222,7 +240,7 @@
             </div>
 
             <div class="control-group control-wide">
-              <label for="select-microfono">Mi micrófono (mezcla hacia VB-Cable)</label>
+              <label for="select-microfono">Mi micrófono</label>
               <div class="rvc-row">
                 <select id="select-microfono">
                   <option value="">Desactivado (solo texto)</option>
@@ -302,7 +320,7 @@
 
       <div id="vram-panel" class="vram-panel">
         <div class="vram-header">
-          <span class="vram-title">GPU y selector de motor</span>
+          <span class="vram-title">Rendimiento y modo de voz</span>
           <span id="vram-resumen" class="vram-badge">Detectando GPU...</span>
         </div>
 
@@ -332,7 +350,7 @@
                   <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
                   <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
                 </svg>
-                <span>TTS</span>
+                <span>Voces rápidas</span>
               </span>
               <span id="badge-motor-tts" class="motor-card-badge">Disponible</span>
             </div>
@@ -346,7 +364,7 @@
                   <rect x="4" y="4" width="16" height="16" rx="3"/>
                   <path d="M9 9h6v6H9z"/>
                 </svg>
-                <span>Qwen3 Estándar</span>
+                <span>Clonación Estándar</span>
               </span>
               <span id="badge-motor-qwen-std" class="motor-card-badge">Mín. 4 GB</span>
             </div>
@@ -359,7 +377,7 @@
                 <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
                 </svg>
-                <span>Qwen3 Rápido</span>
+                <span>Clonación Rápida</span>
               </span>
               <span id="badge-motor-qwen-fast" class="motor-card-badge">Mín. 6 GB</span>
             </div>
@@ -420,6 +438,17 @@
 
         <div class="cfg-row">
           <div class="cfg-info">
+            <label id="lbl-cfg-autospeak" for="chk-hablar-al-dictar" class="cfg-label">Hablar al terminar de dictar</label>
+            <span id="desc-cfg-autospeak" class="cfg-desc">Envía automáticamente la frase al detener el dictado (Alt+D)</span>
+          </div>
+          <label class="switch" title="Hablar automáticamente al finalizar el dictado">
+            <input id="chk-hablar-al-dictar" type="checkbox">
+            <span class="switch-slider" aria-hidden="true"></span>
+          </label>
+        </div>
+
+        <div class="cfg-row">
+          <div class="cfg-info">
             <label id="lbl-cfg-idioma" for="select-idioma" class="cfg-label">Idioma / Language</label>
             <span id="desc-cfg-idioma" class="cfg-desc">Cambia el idioma principal de la interfaz</span>
           </div>
@@ -448,16 +477,16 @@
         <p class="cfg-section-title">Archivos y mantenimiento</p>
         <div class="cfg-row">
           <div class="cfg-info">
-            <span class="cfg-label">Carpeta de voces</span>
-            <span class="cfg-desc">Clips de Qwen3 (.wav/.mp3) y modelos offline</span>
+            <span id="lbl-cfg-voces" class="cfg-label">Carpeta de voces</span>
+            <span id="desc-cfg-voces" class="cfg-desc">Audios de voces personalizadas (.wav/.mp3)</span>
           </div>
           <button id="btn-cfg-voces" class="btn btn-secondary btn-xs" type="button">Abrir voces/</button>
         </div>
 
         <div class="cfg-row">
           <div class="cfg-info">
-            <span class="cfg-label">Caché de audio</span>
-            <span class="cfg-desc">Libera audios guardados en disco y memoria</span>
+            <span id="lbl-cfg-cache" class="cfg-label">Caché de audio</span>
+            <span id="desc-cfg-cache" class="cfg-desc">Libera audios guardados en disco y memoria</span>
           </div>
           <button id="btn-limpiar-cache" class="btn btn-secondary btn-xs" type="button">Limpiar caché</button>
         </div>
@@ -491,11 +520,11 @@
         </li>
         <li>
           <strong>Escribe y habla al instante:</strong>
-          <span>Escribe en la caja y presiona <code>Enter</code>. En las frases rápidas, haz clic para hablar al tiro o <code>Shift+Clic</code> para solo copiarlas en la caja.</span>
+          <span>Escribe y presiona <code>Enter</code> para hablar, o pulsa <code>Probar</code> para escucharlo solo en tus audífonos antes de enviarlo. En frases rápidas, clic habla al instante y <code>Shift+Clic</code> solo la copia en la caja.</span>
         </li>
         <li>
           <strong>Atajos cómodos mientras juegas:</strong>
-          <span>Usa <code>Ctrl+Shift+Espacio</code> para traer VozChat al frente y <code>Esc</code> para detener el audio al momento.</span>
+          <span><code>Ctrl+Shift+Espacio</code> enfoca VozChat, <code>Alt+D</code> inicia/detiene el dictado por voz y <code>Esc</code> detiene el audio al momento.</span>
         </li>
       </ol>
     </div>
@@ -531,6 +560,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=1.4.2"></script>
+  <script src="/static/app.js?v=1.5.2"></script>
 </body>
 </html>

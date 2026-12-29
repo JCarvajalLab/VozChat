@@ -5,6 +5,28 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-28
+
+### Added
+- **Dictado por voz offline con `faster-whisper` (`vozchat/audio/_whisper_worker.py`, `vozchat/audio/dictado.py`, `vozchat/rutas.py`):**
+  - Entorno aislado `.venv-whisper` (CPU `int8`, modelo `small`) con worker persistente, segmentación por pausas (VAD RMS), puntuación automática ES/EN y tap de audio en `MezcladorMicrofono` para silenciar temporalmente el micrófono real hacia VB-Cable mientras se dicta.
+  - Botón **Dictar** junto a la caja de texto y fila **Dictado por voz (Whisper)** en **Estado** (con botón **Instalar dictado** + barra de progreso solo si falta en modo portable).
+  - Endpoints autenticados: `/api/dictado/estado`, `/api/dictado/iniciar`, `/api/dictado/detener`, `/api/dictado/instalar`, `/api/dictado/cancelar-instalacion`, `/api/dictado/progreso` y `/api/dictado/desinstalar`.
+  - Boost de vocabulario gamer y términos de `diccionario.json` en `initial_prompt`, preservando pausas naturales (`min_silence_duration_ms=1200`), vista previa en vivo (`beam_size=1`) con pasada final (`beam_size=2`) y blindaje UTF-8/ASCII.
+- **Instalador Windows inteligente (`scripts/vozchat.iss`, `instalar_dictado.bat`, `scripts/compilar_exe.ps1`, `VozChat.spec`):**
+  - Dictado por voz offline instalado de forma **obligatoria** priorizando `uv.exe` portátil (Python 3.11 aislado e idempotente).
+  - Modo mantenimiento al detectar una instalación previa: elegir entre **Actualizar / Reparar** o **Desinstalar VozChat**.
+  - Detección automática de RAM del equipo (`GlobalMemoryStatusEx`) y GPU NVIDIA (`nvidia-smi`) para pre-marcar **Qwen3-TTS** solo cuando hay `>= 4 GB VRAM`.
+  - Requisitos mínimos de RAM, VRAM e **internet requerido** visibles en la bienvenida del asistente.
+  - Registro en vivo (`TNewMemo`) y barra de progreso real por etapas (`0%–100%`) sin mostrar ventana negra de CMD.
+- **Previsualización local, Auto-transcripción Qwen3 y atajos (`vozchat/servidor.py`, `vozchat/audio/dictado.py`, `vozchat/web/`, `vozchat/__init__.py`):**
+  - Versión actualizada a `1.5.0` y documentación actualizada (`README.md`, `README.es.md`, guía rápida `?`).
+  - Botón **Probar** (`POST /api/previsualizar`) para escuchar la frase solo en audífonos/parlantes locales (nunca por VB-Cable) sin ensuciar el historial y calentando la caché SHA-256 para `Hablar ↵`.
+  - Botón **Auto-transcribir** en **Qwen3** (`POST /api/qwen/auto-transcribir`) para generar el `.txt` ICL de un clip `.wav`/`.mp3` usando Whisper local.
+  - Atajo `Alt+D` para iniciar/detener dictado y switch persistente **Hablar al terminar de dictar** en **Configuración**.
+  - Mensajes limpios en **Estado** sin rutas largas ni texto de GPU duplicado.
+  - Suite ampliada a **85 pruebas (`pytest`)** en verde y `pip-audit` limpio.
+
 ## [1.4.0] - 2026-12-10
 
 ### Added
