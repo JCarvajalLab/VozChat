@@ -13,6 +13,7 @@
   const btnHablar = document.getElementById("btn-hablar");
   const btnDetener = document.getElementById("btn-detener");
   const btnDictar = document.getElementById("btn-dictar");
+  const btnPrevisualizar = document.getElementById("btn-previsualizar");
   const feedback = document.getElementById("feedback-msg");
   const selectVoz = document.getElementById("select-voz");
   const rangeVolumen = document.getElementById("range-volumen");
@@ -27,6 +28,8 @@
   const qwenRefBloque = document.getElementById("qwen-ref-bloque");
   const qwenRefSinTxt = document.getElementById("qwen-ref-sin-txt");
   const btnAgregarQwenTxt = document.getElementById("btn-agregar-qwen-txt");
+  const btnAutoQwenTxt = document.getElementById("btn-auto-qwen-txt");
+  const btnAutoQwenEditor = document.getElementById("btn-auto-qwen-editor");
   const qwenRefPreview = document.getElementById("qwen-ref-preview");
   const qwenRefPreviewTexto = document.getElementById("qwen-ref-preview-texto");
   const btnEditarQwenTxt = document.getElementById("btn-editar-qwen-txt");
@@ -42,6 +45,7 @@
   const grupoQwenControles = document.getElementById("grupo-qwen-controles");
   const grupoVozBase = document.getElementById("grupo-voz-base");
   const chkSiempreVisible = document.getElementById("chk-siempre-visible");
+  const chkHablarAlDictar = document.getElementById("chk-hablar-al-dictar");
   const badgeAtajo = document.getElementById("badge-atajo");
   const listaFrases = document.getElementById("lista-frases");
   const btnEditarFrases = document.getElementById("btn-editar-frases");
@@ -1245,6 +1249,7 @@
 
   let dictadoDisponible = false;
   let dictadoActivo = false;
+  let hablarAlDictar = false;
   let textoBaseDictado = "";
   let timerPollingDictado = null;
   let instalandoDictadoActivo = false;
@@ -1358,6 +1363,11 @@
             programarRevisionOrtografia();
           }
           mostrarFeedback(t("dictadoStopped"));
+          if (finalTxt && hablarAlDictar) {
+            actualizarBotonDictado(false, false);
+            await enviarTexto();
+            return;
+          }
           if (textoInput) textoInput.focus();
         }
       } catch (err) {
@@ -1543,6 +1553,8 @@
       modoQwen: "Modo Qwen3-TTS activo.",
       btnHablar: "Hablar ↵",
       btnDetener: "Detener",
+      btnProbarLocal: "Probar",
+      previsualizandoPrefix: "Probando en PC",
       btnDictar: "Dictar",
       btnDictarEscuchando: "Escuchando...",
       btnDictarProc: "Transcribiendo...",
@@ -1579,6 +1591,10 @@
       qwenHintMissing: "Requiere instalación opcional desde la pestaña Estado",
       qwenRefLbl: "Transcripción exacta del clip (opcional — mejora el acento)",
       qwenAgregarTxt: "Agregar texto del clip",
+      qwenAutoTxt: "Auto-transcribir",
+      qwenAutoProc: "Transcribiendo clip...",
+      qwenAutoOk: "Clip transcrito y guardado (modo ICL activo).",
+      qwenAutoVacio: "No se detectó voz clara en el clip.",
       qwenMissingBanner: "Qwen3-TTS no está instalado. Para habilitarlo debes instalar Qwen3 desde la pestaña Estado.",
       qwenIrEstado: "Ir a Estado",
       historialTitulo: "Historial",
@@ -1592,6 +1608,8 @@
       cfgSecComp: "Comportamiento",
       cfgTopLbl: "Siempre en primer plano",
       cfgTopDesc: "Mantiene la ventana visible encima de juegos u otras apps",
+      cfgAutoSpeakLbl: "Hablar al terminar de dictar",
+      cfgAutoSpeakDesc: "Envía automáticamente la frase al detener el dictado (Alt+D)",
       cfgLangLbl: "Idioma / Language",
       cfgLangDesc: "Cambia el idioma principal de la interfaz",
       cfgDicLbl: "Diccionario de pronunciación",
@@ -1611,9 +1629,9 @@
       ayuda1T: "Configura Discord o tu juego (una sola vez):",
       ayuda1D: "En los ajustes de voz, elige <code>CABLE Output</code> como tu micrófono de entrada.",
       ayuda2T: "Escribe y habla al instante:",
-      ayuda2D: "Escribe en la caja y presiona <code>Enter</code>. En las frases rápidas, haz clic para hablar al tiro o <code>Shift+Clic</code> para solo copiarlas en la caja.",
+      ayuda2D: "Escribe y presiona <code>Enter</code> para hablar, o pulsa <code>Probar</code> para escucharlo solo en tus audífonos antes de enviarlo. En frases rápidas, clic habla al tiro y <code>Shift+Clic</code> solo la copia en la caja.",
       ayuda3T: "Atajos cómodos mientras juegas:",
-      ayuda3D: "Usa <code>Ctrl+Shift+Espacio</code> para traer VozChat al frente y <code>Esc</code> para detener el audio al momento.",
+      ayuda3D: "<code>Ctrl+Shift+Espacio</code> enfoca VozChat, <code>Alt+D</code> inicia/detiene el dictado por voz y <code>Esc</code> detiene el audio al momento.",
       estadoTitulo: "Panel de estado y diagnóstico",
       estadoDesc: "Verifica que VB-Cable, la salida de audio y los motores de voz funcionen bien.",
       btnProbar: "Probar sonido",
@@ -1688,6 +1706,8 @@
       modoQwen: "Qwen3-TTS mode active.",
       btnHablar: "Speak ↵",
       btnDetener: "Stop",
+      btnProbarLocal: "Preview",
+      previsualizandoPrefix: "Previewing locally",
       btnDictar: "Dictate",
       btnDictarEscuchando: "Listening...",
       btnDictarProc: "Transcribing...",
@@ -1724,6 +1744,10 @@
       qwenHintMissing: "Requires optional install from the Status tab",
       qwenRefLbl: "Exact clip transcript (optional — improves accent)",
       qwenAgregarTxt: "Add clip text",
+      qwenAutoTxt: "Auto-transcribe",
+      qwenAutoProc: "Transcribing clip...",
+      qwenAutoOk: "Clip transcribed and saved (ICL mode active).",
+      qwenAutoVacio: "No clear speech detected in clip.",
       qwenMissingBanner: "Qwen3-TTS is not installed. Install Qwen3 from the Status tab to enable it.",
       qwenIrEstado: "Go to Status",
       historialTitulo: "History",
@@ -1737,6 +1761,8 @@
       cfgSecComp: "Behavior",
       cfgTopLbl: "Always on top",
       cfgTopDesc: "Keep the window visible above games or other apps",
+      cfgAutoSpeakLbl: "Speak when dictation finishes",
+      cfgAutoSpeakDesc: "Automatically sends the phrase when dictation stops (Alt+D)",
       cfgLangLbl: "Language / Idioma",
       cfgLangDesc: "Change the main interface language",
       cfgDicLbl: "Pronunciation dictionary",
@@ -1756,9 +1782,9 @@
       ayuda1T: "Set up Discord or your game (once):",
       ayuda1D: "In voice settings, choose <code>CABLE Output</code> as your input microphone.",
       ayuda2T: "Type and speak instantly:",
-      ayuda2D: "Type in the box and press <code>Enter</code>. Click quick phrases to speak right away, or <code>Shift+Click</code> to just load them.",
+      ayuda2D: "Type and press <code>Enter</code> to speak, or click <code>Preview</code> to hear it only on your headphones before sending. Click quick phrases to speak, or <code>Shift+Click</code> to load.",
       ayuda3T: "Handy shortcuts while gaming:",
-      ayuda3D: "Use <code>Ctrl+Shift+Space</code> to bring VozChat to the front and <code>Esc</code> to stop audio immediately.",
+      ayuda3D: "<code>Ctrl+Shift+Space</code> focuses VozChat, <code>Alt+D</code> toggles voice dictation, and <code>Esc</code> stops audio immediately.",
       estadoTitulo: "Status & Diagnostics",
       estadoDesc: "Verify that VB-Cable, audio output, and voice engines work properly.",
       btnProbar: "Test sound",
@@ -1868,6 +1894,7 @@
     }
     set(btnHablar?.querySelector("span"), t("btnHablar"));
     set(btnDetener?.querySelector("span"), t("btnDetener"));
+    set(btnPrevisualizar?.querySelector("span"), t("btnProbarLocal"));
     actualizarBotonDictado(dictadoActivo, false);
     set("#lbl-voz-base", t("lblVozBase"));
     set('label[for="select-microfono"]', t("lblMicro"));
@@ -1880,6 +1907,8 @@
     set(btnAbrirVocesQwen, t("qwenAbrir"));
     set('label[for="input-qwen-ref-text"]', t("qwenRefLbl"));
     set(btnAgregarQwenTxt, t("qwenAgregarTxt"));
+    set(btnAutoQwenTxt, t("qwenAutoTxt"));
+    set(btnAutoQwenEditor, t("qwenAutoTxt"));
     set(btnEditarQwenTxt, t("btnEditar"));
     set(btnGuardarQwenTxt, t("btnGuardar"));
     set(btnCancelarQwenTxt, t("btnCancelar"));
@@ -1901,6 +1930,8 @@
     if (secTitles[1]) secTitles[1].textContent = t("cfgSecFiles");
     set('label[for="chk-siempre-visible"]', t("cfgTopLbl"));
     set('label[for="chk-siempre-visible"] + .cfg-desc', t("cfgTopDesc"));
+    set("#lbl-cfg-autospeak", t("cfgAutoSpeakLbl"));
+    set("#desc-cfg-autospeak", t("cfgAutoSpeakDesc"));
     set("#lbl-cfg-idioma", t("cfgLangLbl"));
     set("#desc-cfg-idioma", t("cfgLangDesc"));
     set("#lbl-cfg-diccionario", t("cfgDicLbl"));
@@ -1909,15 +1940,10 @@
     set(btnCfgDiccionario, `${t("btnEditar")} (${nReglas})`);
     set("#lbl-cfg-atajo", t("cfgAtajoLbl"));
     set("#desc-cfg-atajo", t("cfgAtajoDesc"));
-    const cfgRows = document.querySelectorAll("#modal-config .cfg-row");
-    if (cfgRows[4]) {
-      set(cfgRows[4].querySelector(".cfg-label"), t("cfgVocesLbl"));
-      set(cfgRows[4].querySelector(".cfg-desc"), t("cfgVocesDesc"));
-    }
-    if (cfgRows[5]) {
-      set(cfgRows[5].querySelector(".cfg-label"), t("cfgCacheLbl"));
-      set(cfgRows[5].querySelector(".cfg-desc"), t("cfgCacheDesc"));
-    }
+    set("#lbl-cfg-voces", t("cfgVocesLbl"));
+    set("#desc-cfg-voces", t("cfgVocesDesc"));
+    set("#lbl-cfg-cache", t("cfgCacheLbl"));
+    set("#desc-cfg-cache", t("cfgCacheDesc"));
     set(btnCfgVoces, t("cfgVocesBtn"));
     set(btnLimpiarCache, t("cfgCacheBtn"));
     set(btnCfgMinimizar, t("cfgMin"));
@@ -2092,6 +2118,8 @@
     rangeVolumen.value = String(volPct);
     valVolumen.textContent = `${volPct}%`;
     chkSiempreVisible.checked = Boolean(data.config.siempre_visible);
+    hablarAlDictar = Boolean(data.config.hablar_al_dictar);
+    if (chkHablarAlDictar) chkHablarAlDictar.checked = hablarAlDictar;
     badgeAtajo.classList.toggle("activo", Boolean(data.config.atajo_activo));
 
     frasesRapidas = data.frases_rapidas || [];
@@ -2215,8 +2243,81 @@
     }
   });
 
+  async function previsualizarTexto() {
+    if (modoActual === "qwen" && !qwenDisponibleActual) {
+      mostrarFeedback("No tienes instalado Qwen3-TTS. Revisa Estado para instalarlo.", true);
+      return;
+    }
+    if (modoActual === "qwen" && !selectQwen.value) {
+      const sinClips = selectQwen.options.length <= 1;
+      mostrarFeedback(
+        sinClips
+          ? "Agrega un clip (.wav o .mp3) de 3–15 s en voces/ usando el botón Abrir."
+          : "Selecciona un clip de voz antes de probar.",
+        true
+      );
+      return;
+    }
+    const texto = textoInput.value.trim();
+    if (!texto) {
+      mostrarFeedback("Escribe un mensaje antes de probar.", true);
+      return;
+    }
+
+    if (hablarAbortController) {
+      hablarAbortController.abort();
+    }
+    const controller = new AbortController();
+    hablarAbortController = controller;
+    const inicioMs = performance.now();
+    clearInterval(timerPollingCola);
+    timerPollingCola = null;
+    iniciarBarraProgreso();
+    if (btnPrevisualizar) btnPrevisualizar.disabled = true;
+
+    try {
+      mostrarFeedback("Preparando vista previa...");
+      const data = await api("/api/previsualizar", {
+        method: "POST",
+        body: JSON.stringify({ texto }),
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || data.cancelado) {
+        return;
+      }
+      const tiempoS = typeof data.tiempo_s === "number"
+        ? data.tiempo_s
+        : (performance.now() - inicioMs) / 1000;
+      if (!data.desde_cache && tiempoS > 0.05) {
+        ultimoTiempoMotor[claveMotorEstimacion()] = tiempoS;
+      }
+      const tiempoTexto = tiempoS.toFixed(1);
+      const origen = data.desde_cache ? t("origenCache") : "";
+      const motor = data.motor === "piper" ? " [Piper offline]" : "";
+      const destino = data.dispositivo ? ` · ${data.dispositivo}` : "";
+      mostrarFeedback(`${t("previsualizandoPrefix")}${motor}${origen}${destino} (${tiempoTexto} s)`);
+      finalizarBarraProgreso(t("reproduciendo"), 100, `100% · ${tiempoTexto} s`, 0);
+      iniciarPollingCola(tiempoTexto);
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        return;
+      }
+      ocultarBarraProgreso();
+      mostrarFeedback(err.message, true);
+    } finally {
+      if (hablarAbortController === controller) {
+        hablarAbortController = null;
+      }
+      if (btnPrevisualizar) btnPrevisualizar.disabled = false;
+      actualizarBloqueoQwenEnVista();
+    }
+  }
+
   if (btnDictar) {
     btnDictar.addEventListener("click", () => alternarDictado());
+  }
+  if (btnPrevisualizar) {
+    btnPrevisualizar.addEventListener("click", () => previsualizarTexto());
   }
   btnHablar.addEventListener("click", () => enviarTexto());
   btnDetener.addEventListener("click", async () => {
@@ -2287,6 +2388,16 @@
       body: JSON.stringify({ siempre_visible: chkSiempreVisible.checked }),
     });
   });
+
+  if (chkHablarAlDictar) {
+    chkHablarAlDictar.addEventListener("change", async () => {
+      hablarAlDictar = chkHablarAlDictar.checked;
+      await api("/api/config", {
+        method: "POST",
+        body: JSON.stringify({ hablar_al_dictar: hablarAlDictar }),
+      });
+    });
+  }
 
   selectVoz.addEventListener("change", async () => {
     await api("/api/config", {
@@ -2425,6 +2536,49 @@
       editandoRefQwen = false;
       actualizarVistaRefQwen();
     });
+  }
+
+  async function autoTranscribirClipQwen() {
+    const nombre = selectQwen.value;
+    if (!nombre) {
+      mostrarFeedback("Seleccione la voz clonada.", true);
+      return;
+    }
+    const botones = [btnAutoQwenTxt, btnAutoQwenEditor].filter(Boolean);
+    for (const b of botones) {
+      b.disabled = true;
+      b.textContent = t("qwenAutoProc");
+    }
+    try {
+      const res = await api("/api/qwen/auto-transcribir", {
+        method: "POST",
+        body: JSON.stringify({ nombre_voz: nombre }),
+      });
+      const texto = (res.ref_text || "").trim();
+      if (texto) {
+        qwenRefTexts[nombre] = texto;
+        if (inputQwenRefText) inputQwenRefText.value = texto;
+        editandoRefQwen = false;
+        await cargarEstado(false);
+        mostrarFeedback(t("qwenAutoOk"));
+      } else {
+        mostrarFeedback(t("qwenAutoVacio"), true);
+      }
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    } finally {
+      for (const b of botones) {
+        b.disabled = false;
+        b.textContent = t("qwenAutoTxt");
+      }
+    }
+  }
+
+  if (btnAutoQwenTxt) {
+    btnAutoQwenTxt.addEventListener("click", () => autoTranscribirClipQwen());
+  }
+  if (btnAutoQwenEditor) {
+    btnAutoQwenEditor.addEventListener("click", () => autoTranscribirClipQwen());
   }
 
   if (btnGuardarQwenTxt) {
@@ -2911,6 +3065,20 @@
         return;
       }
       atraparFocoEnModal(modalDiccionario, ev);
+      return;
+    }
+    if (
+      ev.altKey
+      && !ev.ctrlKey
+      && !ev.metaKey
+      && (ev.key === "d" || ev.key === "D")
+      && modalConfig?.classList.contains("hidden")
+      && modalAyuda?.classList.contains("hidden")
+      && modalDiccionario?.classList.contains("hidden")
+      && modalMotor?.classList.contains("hidden")
+    ) {
+      ev.preventDefault();
+      alternarDictado();
       return;
     }
     if (

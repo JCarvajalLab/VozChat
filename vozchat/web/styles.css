@@ -606,9 +606,13 @@ input:focus-visible {
 
 .composer-actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
   align-items: center;
+}
+
+.composer-actions .btn {
+  padding: 7px 11px;
 }
 
 .btn-dictar.is-recording {
@@ -708,10 +712,20 @@ select.is-placeholder {
   min-height: 52px;
 }
 
+.qwen-ref-btn-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .qwen-ref-actions {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.qwen-auto-left {
+  margin-right: auto;
 }
 
 .audio-bottom-grid {
