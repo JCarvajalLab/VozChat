@@ -103,18 +103,31 @@ end;
 procedure DetectarGpuNvidia;
 var
   TempOut: String;
+  NvidiaSmi: String;
   CmdArgs: String;
   ResultCode: Integer;
   Contenido: AnsiString;
   Linea: String;
   ComaPos: Integer;
   VramStr: String;
+  OtraGpu: String;
 begin
   GpuNvidiaDetectada := False;
   GpuNombre := 'No NVIDIA compatible con CUDA detectada';
   GpuVramMB := 0;
   TempOut := ExpandConstant('{tmp}\vozchat_gpu.txt');
-  CmdArgs := '/C nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits > "' + TempOut + '" 2>nul';
+
+  NvidiaSmi := ExpandConstant('{win}\Sysnative\nvidia-smi.exe');
+  if not FileExists(NvidiaSmi) then
+    NvidiaSmi := 'C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe';
+  if not FileExists(NvidiaSmi) then
+    NvidiaSmi := ExpandConstant('{sys}\nvidia-smi.exe');
+
+  if FileExists(NvidiaSmi) then
+    CmdArgs := '/C ""' + NvidiaSmi + '" --query-gpu=name,memory.total --format=csv,noheader,nounits > "' + TempOut + '" 2>nul"'
+  else
+    CmdArgs := '/C nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits > "' + TempOut + '" 2>nul';
+
   if Exec(ExpandConstant('{cmd}'), CmdArgs, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
   begin
     if (ResultCode = 0) and LoadStringFromFile(TempOut, Contenido) then
@@ -136,6 +149,16 @@ begin
     end;
   end;
   DeleteFile(TempOut);
+
+  if not GpuNvidiaDetectada then
+  begin
+    if RegQueryStringValue(HKLM, 'SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000', 'DriverDesc', OtraGpu) then
+    begin
+      OtraGpu := Trim(OtraGpu);
+      if OtraGpu <> '' then
+        GpuNombre := OtraGpu + ' (sin CUDA)';
+    end;
+  end;
 end;
 
 function DetectarInstalacionPrevia: Boolean;
@@ -272,6 +295,7 @@ begin
       if GpuNvidiaDetectada and (GpuVramMB >= 4096) then
       begin
         WizardForm.TasksList.Checked[I] := True;
+        WizardForm.TasksList.ItemEnabled[I] := True;
         WizardForm.TasksList.ItemCaption[I] :=
           'Instalar clonacion de voz Qwen3-TTS ahora (GPU detectada: ' + GpuNombre + ' ' +
           Format('%.1f GB VRAM', [GpuVramMB / 1024.0]) + ', ~4.5 GB)';
@@ -279,8 +303,10 @@ begin
       else
       begin
         WizardForm.TasksList.Checked[I] := False;
+        WizardForm.TasksList.ItemEnabled[I] := False;
         WizardForm.TasksList.ItemCaption[I] :=
-          'Instalar clonacion de voz Qwen3-TTS ahora (no recomendada: requiere GPU NVIDIA >= 4 GB VRAM)';
+          'Instalar clonacion de voz Qwen3-TTS ahora (bloqueado: ' + GpuNombre +
+          ' — requiere NVIDIA >= 4 GB VRAM)';
       end;
     end;
   end;
