@@ -50,8 +50,8 @@ Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\instalar_dictado.bat"; Parameters: "--auto"; WorkingDir: "{app}"; StatusMsg: "Preparando dictado por voz offline (faster-whisper CPU, ~300 MB)..."; Flags: waituntilterminated
-Filename: "{app}\instalar_qwen.bat"; Parameters: "--auto"; WorkingDir: "{app}"; StatusMsg: "Instalando Qwen3-TTS y PyTorch CUDA (puede tardar varios minutos)..."; Tasks: instalarqwen; Flags: waituntilterminated
+Filename: "{app}\instalar_dictado.bat"; Parameters: "--auto"; WorkingDir: "{app}"; StatusMsg: "Preparando dictado por voz offline (faster-whisper CPU, ~300 MB)..."; Flags: runhidden waituntilterminated
+Filename: "{app}\instalar_qwen.bat"; Parameters: "--auto"; WorkingDir: "{app}"; StatusMsg: "Instalando Qwen3-TTS y PyTorch CUDA (puede tardar varios minutos)..."; Tasks: instalarqwen; Flags: runhidden waituntilterminated
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
