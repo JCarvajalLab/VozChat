@@ -4,20 +4,20 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/JCarvajalLab/VozChat/actions/workflows/ci.yml/badge.svg)](https://github.com/JCarvajalLab/VozChat/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/Release-v1.3.0-6366f1.svg)](https://github.com/JCarvajalLab/VozChat/releases)
+[![Release](https://img.shields.io/badge/Release-v1.5.0-6366f1.svg)](https://github.com/JCarvajalLab/VozChat/releases)
 
 **Type text in a modern local desktop window — or mix your real microphone live — and speak through the VB-Cable virtual microphone or your PC speakers.**  
 Built for Discord, games, voice calls, and **everyday accessibility** — helping people who are mute, have speech difficulties, or are temporarily unable to speak communicate naturally. 100% free, local, and open source.
 
 ![VozChat Interface Preview](docs/img/vozchat-preview.png)
 
-> **Current version:** [`v1.3.0`](https://github.com/JCarvajalLab/VozChat/releases) — See [`docs/INSTALACION.md`](docs/INSTALACION.md) for the step-by-step setup guide, or check [`docs/HISTORIAL.md`](docs/HISTORIAL.md), [`CHANGELOG.md`](CHANGELOG.md), and [`docs/PLAN.md`](docs/PLAN.md).
+> **Current version:** [`v1.5.0`](https://github.com/JCarvajalLab/VozChat/releases) — See [`docs/INSTALACION.md`](docs/INSTALACION.md) for the step-by-step setup guide, or check [`docs/HISTORIAL.md`](docs/HISTORIAL.md), [`CHANGELOG.md`](CHANGELOG.md), and [`docs/PLAN.md`](docs/PLAN.md).
 
 ## Download
 
-- **Windows Installer (Recommended — 64-bit):** [`VozChat-Setup.exe` (`v1.3.0`, ~48 MB)](https://github.com/JCarvajalLab/VozChat/releases/latest)
-  - Installs to `C:\VozChat\`, creates Desktop & Start Menu shortcuts, includes a full uninstaller (asking whether to keep your `voces/`), offers optional **Qwen3-TTS** setup (even without Python preinstalled), and supports **2-click updates**.
-- **Portable Executable (No install):** [`VozChat.exe` (`v1.3.0`, ~46.5 MB)](https://github.com/JCarvajalLab/VozChat/releases/latest)
+- **Windows Installer (Recommended — 64-bit):** [`VozChat-Setup.exe` (`v1.5.0`)](https://github.com/JCarvajalLab/VozChat/releases/latest)
+  - Installs to `C:\VozChat\`, includes **offline voice dictation (`faster-whisper` CPU)** automatically with a live install log (no CMD window), auto-detects RAM & NVIDIA GPU to pre-select **Qwen3-TTS** when compatible (≥ 4 GB VRAM), includes **Repair / Uninstall** maintenance mode, and supports **2-click updates**.
+- **Portable Executable (No install):** [`VozChat.exe` (`v1.5.0`, ~46.5 MB)](https://github.com/JCarvajalLab/VozChat/releases/latest)
 - **Release notes & all assets:** [GitHub Releases](https://github.com/JCarvajalLab/VozChat/releases)
 
 1. Run **`VozChat-Setup.exe`** (or place `VozChat.exe` in its own folder like `C:\VozChat\`).
@@ -76,8 +76,10 @@ VozChat separates the base app from optional GPU voice cloning (**Qwen3-TTS**) s
 
 ## Key Features & Shortcuts
 
-- **Instant speech & progress bar:** `Enter` speaks; `Shift+Enter` inserts a new line; `Esc` stops playback/synthesis immediately. Live progress bar shows `%` and elapsed seconds and resets cleanly when done.
-- **Global hotkey & Settings (`⚙️`):** `Ctrl+Shift+Space` focuses VozChat from any game/app; frameless `980×780` window with Always-on-Top toggle, cache cleanup, and `?` 3-step Quick Guide.
+- **Instant speech, Preview & progress bar:** `Enter` speaks; click **Preview (`Probar`)** to hear only on your PC headphones/speakers (never VB-Cable) while warming the cache; `Shift+Enter` inserts a new line; `Esc` stops playback/synthesis immediately.
+- **Offline voice dictation (`Alt+D`):** Click **Dictate** (or press `Alt+D`) to transcribe speech locally in CPU (`faster-whisper small`) with live preview, natural pauses, gamer vocabulary + your personal dictionary boost, and an optional **Speak when dictation finishes** toggle in Settings.
+- **Qwen3 Auto-transcribe:** One-click **Auto-transcribe** button fills a cloned voice clip's `.txt` transcript (ICL mode) using local Whisper.
+- **Global hotkey & Settings (`⚙️`):** `Ctrl+Shift+Space` focuses VozChat from any game/app; frameless `980×780` window with Always-on-Top toggle, ES/EN language switch, pronunciation dictionary, cache cleanup, and `?` 3-step Quick Guide.
 - **Live perceptual volume & normalization:** Balances loudness across all voices and adjusts volume in real time on both **VB-Cable** and **Monitor (Headphones)**.
 - **Native spellchecker:** offline Spanish suggestion bar (`Windows ISpellChecker`) with one-click fixes or **Fix all**.
 - **Quick phrases & history:** horizontal quick-phrase chips (`Click` speaks immediately, `Shift+Click` loads into input) with edit/reset controls, plus clickable history that loads back into the input box.
@@ -93,7 +95,9 @@ VozChat separates the base app from optional GPU voice cloning (**Qwen3-TTS**) s
 - **v1.1 — Accelerated Qwen3 + VRAM Selector:** `faster-qwen3-tts` (CUDA Graphs), `0–12 GB` VRAM bar & engine cards, real synthesis cancelation. ✅
 - **v1.2 – v1.2.1 — UI Redesign & Accessibility (`37/40`):** Official icon/logo, local fonts, frameless `980×780` window, Settings modal, live perceptual volume + normalization, `?` Quick Guide, country-grouped voices. ✅
 - **v1.3 — Windows Installer & Free Updates (`v1.3.0`):** `VozChat-Setup.exe` (2-click updates, uninstaller, standalone Qwen3 setup) + non-blocking GitHub Releases update check. ✅
-- **Upcoming Phases:** Personal pronunciation dictionary, multi-language UI & voice filter, Soundboard with hotkeys/profiles, compact floating mode, and GitHub Pages site.
+- **v1.4 — Dictionary, ES/EN UI & Portable `uv` (`v1.4.0`):** Editable pronunciation dictionary, full ES/EN interface & voice filter, portable Python 3.11 via `uv.exe`. ✅
+- **v1.5 — Offline Dictation, Local Preview & Smart Installer (`v1.5.0`):** `faster-whisper` dictation (`Alt+D`, live preview, auto-speak toggle), local-only **Preview** button with shared cache, Qwen3 **Auto-transcribe**, GPU/RAM detection + live install log + Repair/Uninstall mode in `VozChat-Setup.exe`. ✅
+- **Upcoming Phases:** Soundboard with hotkeys/profiles, compact floating mode, and GitHub Pages site.
 
 ---
 

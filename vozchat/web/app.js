@@ -12,6 +12,8 @@
   const badgeCola = document.getElementById("badge-cola");
   const btnHablar = document.getElementById("btn-hablar");
   const btnDetener = document.getElementById("btn-detener");
+  const btnDictar = document.getElementById("btn-dictar");
+  const btnPrevisualizar = document.getElementById("btn-previsualizar");
   const feedback = document.getElementById("feedback-msg");
   const selectVoz = document.getElementById("select-voz");
   const rangeVolumen = document.getElementById("range-volumen");
@@ -26,6 +28,8 @@
   const qwenRefBloque = document.getElementById("qwen-ref-bloque");
   const qwenRefSinTxt = document.getElementById("qwen-ref-sin-txt");
   const btnAgregarQwenTxt = document.getElementById("btn-agregar-qwen-txt");
+  const btnAutoQwenTxt = document.getElementById("btn-auto-qwen-txt");
+  const btnAutoQwenEditor = document.getElementById("btn-auto-qwen-editor");
   const qwenRefPreview = document.getElementById("qwen-ref-preview");
   const qwenRefPreviewTexto = document.getElementById("qwen-ref-preview-texto");
   const btnEditarQwenTxt = document.getElementById("btn-editar-qwen-txt");
@@ -41,6 +45,7 @@
   const grupoQwenControles = document.getElementById("grupo-qwen-controles");
   const grupoVozBase = document.getElementById("grupo-voz-base");
   const chkSiempreVisible = document.getElementById("chk-siempre-visible");
+  const chkHablarAlDictar = document.getElementById("chk-hablar-al-dictar");
   const badgeAtajo = document.getElementById("badge-atajo");
   const listaFrases = document.getElementById("lista-frases");
   const btnEditarFrases = document.getElementById("btn-editar-frases");
@@ -795,6 +800,40 @@
           '<div class="meter-track"><div id="qwen-progreso-fill" class="meter-fill"></div></div>' +
           '<span id="qwen-progreso-texto" class="diag-msg"></span>';
         li.appendChild(barraWrap);
+      } else if (item.accion === "instalar_dictado") {
+        const btnInst = document.createElement("button");
+        btnInst.id = "btn-instalar-dictado";
+        btnInst.type = "button";
+        btnInst.className = instalandoDictadoActivo
+          ? "btn btn-danger btn-sm diag-action"
+          : "btn btn-primary btn-sm diag-action";
+        btnInst.textContent = instalandoDictadoActivo ? t("dictadoCancelInstall") : t("dictadoInstall");
+        btnInst.addEventListener("click", () => {
+          if (instalandoDictadoActivo) {
+            cancelarInstalacionDictado();
+          } else {
+            iniciarInstalacionDictado();
+          }
+        });
+        li.appendChild(btnInst);
+
+        const barraWrap = document.createElement("div");
+        barraWrap.id = "dictado-progreso-wrap";
+        barraWrap.className = instalandoDictadoActivo ? "qwen-progress" : "qwen-progress hidden";
+        barraWrap.innerHTML =
+          '<div class="qwen-progress-top">' +
+          '<span id="dictado-progreso-texto" class="diag-msg">Preparando instalación...</span>' +
+          '<span id="dictado-progreso-pct" class="qwen-progress-pct">0%</span>' +
+          '</div>' +
+          '<div class="meter-track"><div id="dictado-progreso-fill" class="meter-fill"></div></div>';
+        li.appendChild(barraWrap);
+      } else if (item.accion === "desinstalar_dictado") {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-secondary btn-sm diag-action";
+        btn.textContent = t("dictadoUninstall");
+        btn.addEventListener("click", () => desinstalarDictado());
+        li.appendChild(btn);
       }
 
       listaDiag.appendChild(li);
@@ -1028,11 +1067,7 @@
     if (qwenNoInstalado) qwenNoInstalado.classList.toggle("hidden", qwenOk);
 
     if (qwenHint) {
-      const gpuTexto = formatearMensajeGpu(qwenInfo && qwenInfo.gpu);
-      const gpuMsg = gpuTexto ? ` · ${gpuTexto}` : "";
-      qwenHint.textContent = qwenOk
-        ? `${t("qwenHintOk")}${gpuMsg}.`
-        : `${t("qwenHintMissing")}${gpuMsg}.`;
+      qwenHint.textContent = qwenOk ? t("qwenHintOk") : t("qwenHintMissing");
     }
 
     selectVoz.disabled = false;
@@ -1208,6 +1243,250 @@
     }
   }
 
+  let dictadoDisponible = false;
+  let dictadoActivo = false;
+  let hablarAlDictar = false;
+  let textoBaseDictado = "";
+  let timerPollingDictado = null;
+  let instalandoDictadoActivo = false;
+  let timerProgresoDictado = null;
+
+  function combinarTextoDictado(base, agregado) {
+    const limpio = String(agregado || "").trim();
+    let resultado = String(base || "");
+    if (limpio) {
+      if (!resultado.trim()) {
+        resultado = limpio;
+      } else {
+        const sep = resultado.endsWith(" ") || resultado.endsWith("\n") ? "" : " ";
+        resultado = `${resultado}${sep}${limpio}`;
+      }
+    }
+    if (resultado.length > maxCaracteres) {
+      resultado = resultado.slice(0, maxCaracteres);
+    }
+    return resultado;
+  }
+
+  function actualizarBotonDictado(activo, procesando = false) {
+    dictadoActivo = Boolean(activo);
+    if (!btnDictar) return;
+    btnDictar.classList.toggle("is-recording", dictadoActivo);
+    btnDictar.setAttribute("aria-pressed", dictadoActivo ? "true" : "false");
+    btnDictar.disabled = Boolean(procesando);
+    const span = btnDictar.querySelector("span");
+    if (span) {
+      if (procesando) {
+        span.textContent = t("btnDictarProc");
+      } else if (dictadoActivo) {
+        span.textContent = t("btnDictarEscuchando");
+      } else {
+        span.textContent = t("btnDictar");
+      }
+    }
+  }
+
+  function agregarTextoDictado(fragmentos) {
+    if (!Array.isArray(fragmentos) || fragmentos.length === 0 || !textoInput) return;
+    let actual = textoInput.value;
+    for (const frag of fragmentos) {
+      const limpio = String(frag || "").trim();
+      if (!limpio) continue;
+      if (!actual.trim()) {
+        actual = limpio;
+      } else {
+        const sep = actual.endsWith(" ") || actual.endsWith("\n") ? "" : " ";
+        actual = `${actual}${sep}${limpio}`;
+      }
+    }
+    if (actual.length > maxCaracteres) {
+      actual = actual.slice(0, maxCaracteres);
+    }
+    textoInput.value = actual;
+    actualizarContador();
+    programarRevisionOrtografia();
+  }
+
+  function iniciarPollingDictado() {
+    clearInterval(timerPollingDictado);
+    timerPollingDictado = setInterval(async () => {
+      try {
+        const st = await api("/api/dictado/estado");
+        dictadoDisponible = Boolean(st.disponible);
+        if (st.error) {
+          mostrarFeedback(st.error, true);
+        }
+        if (typeof st.texto_parcial === "string" && st.texto_parcial.trim() && textoInput) {
+          textoInput.value = combinarTextoDictado(textoBaseDictado, st.texto_parcial);
+          actualizarContador();
+        }
+        if (!st.escuchando && !st.procesando) {
+          clearInterval(timerPollingDictado);
+          timerPollingDictado = null;
+          actualizarBotonDictado(false, false);
+        }
+      } catch {
+        clearInterval(timerPollingDictado);
+        timerPollingDictado = null;
+        actualizarBotonDictado(false, false);
+      }
+    }, 400);
+  }
+
+  async function alternarDictado() {
+    if (!dictadoActivo && !dictadoDisponible) {
+      mostrarFeedback(t("dictadoMissingMsg"), true);
+      if (typeof cambiarVista === "function") {
+        cambiarVista("estado");
+      }
+      return;
+    }
+    if (dictadoActivo) {
+      clearInterval(timerPollingDictado);
+      timerPollingDictado = null;
+      actualizarBotonDictado(false, true);
+      mostrarFeedback(t("btnDictarProc"));
+      try {
+        const st = await api("/api/dictado/detener", { method: "POST" });
+        if (st.error) {
+          mostrarFeedback(st.error, true);
+        } else {
+          const finalTxt =
+            st.texto || (Array.isArray(st.textos) ? st.textos.join(" ") : "");
+          if (finalTxt && textoInput) {
+            textoInput.value = combinarTextoDictado(textoBaseDictado, finalTxt);
+            actualizarContador();
+            programarRevisionOrtografia();
+          }
+          mostrarFeedback(t("dictadoStopped"));
+          if (finalTxt && hablarAlDictar) {
+            actualizarBotonDictado(false, false);
+            await enviarTexto();
+            return;
+          }
+          if (textoInput) textoInput.focus();
+        }
+      } catch (err) {
+        mostrarFeedback(err.message, true);
+      } finally {
+        actualizarBotonDictado(false, false);
+      }
+      return;
+    }
+    try {
+      textoBaseDictado = textoInput ? textoInput.value : "";
+      await api("/api/dictado/iniciar", {
+        method: "POST",
+        body: JSON.stringify({ idioma: idiomaUiActual || "auto" }),
+      });
+      actualizarBotonDictado(true, false);
+      mostrarFeedback(t("dictadoListeningMsg"));
+      iniciarPollingDictado();
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+      actualizarBotonDictado(false, false);
+    }
+  }
+
+  function actualizarControlesInstalacionDictado(activo) {
+    instalandoDictadoActivo = activo;
+    const btnInst = document.getElementById("btn-instalar-dictado");
+    const wrap = document.getElementById("dictado-progreso-wrap");
+    if (btnInst) {
+      btnInst.textContent = activo ? t("dictadoCancelInstall") : t("dictadoInstall");
+      btnInst.classList.toggle("btn-danger", activo);
+      btnInst.classList.toggle("btn-primary", !activo);
+    }
+    if (wrap) wrap.classList.toggle("hidden", !activo);
+  }
+
+  async function iniciarInstalacionDictado() {
+    try {
+      actualizarControlesInstalacionDictado(true);
+      await api("/api/dictado/instalar", { method: "POST" });
+      mostrarFeedback(t("dictadoInstallingMsg"));
+      await sondearProgresoDictado();
+    } catch (err) {
+      actualizarControlesInstalacionDictado(false);
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function cancelarInstalacionDictado() {
+    const ok = await confirmarCambioMotor(
+      t("dictadoCancelTitle"),
+      t("dictadoCancelMsg"),
+      t("qwenCancelBtn"),
+      true
+    );
+    if (!ok) return;
+    clearInterval(timerProgresoDictado);
+    timerProgresoDictado = null;
+    try {
+      await api("/api/dictado/cancelar-instalacion", { method: "POST" });
+      actualizarControlesInstalacionDictado(false);
+      await cargarEstado(false);
+      mostrarDiagFeedback(t("dictadoCancelledMsg"));
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  }
+
+  async function sondearProgresoDictado() {
+    clearInterval(timerProgresoDictado);
+    actualizarControlesInstalacionDictado(true);
+
+    timerProgresoDictado = setInterval(async () => {
+      try {
+        const p = await api("/api/dictado/progreso");
+        const fill = document.getElementById("dictado-progreso-fill");
+        const txt = document.getElementById("dictado-progreso-texto");
+        const pctEl = document.getElementById("dictado-progreso-pct");
+        const pct = Math.max(0, Math.min(100, Number(p.porcentaje || 0)));
+        if (fill) fill.style.width = `${pct}%`;
+        if (pctEl) pctEl.textContent = `${pct}%`;
+        if (txt) txt.textContent = p.error || p.mensaje || "Instalando...";
+
+        if (!p.activo) {
+          clearInterval(timerProgresoDictado);
+          timerProgresoDictado = null;
+          actualizarControlesInstalacionDictado(false);
+          if (p.error) {
+            mostrarFeedback(p.error, true);
+            mostrarDiagFeedback(p.error, true);
+          } else if (pct === 100) {
+            mostrarFeedback(p.mensaje || t("dictadoReadyMsg"));
+            mostrarDiagFeedback(p.mensaje || t("dictadoReadyMsg"));
+            await cargarEstado(false);
+          }
+        }
+      } catch {
+        clearInterval(timerProgresoDictado);
+        timerProgresoDictado = null;
+        actualizarControlesInstalacionDictado(false);
+      }
+    }, 800);
+  }
+
+  async function desinstalarDictado() {
+    const ok = await confirmarCambioMotor(
+      t("dictadoUninstallTitle"),
+      t("dictadoUninstallMsg"),
+      t("qwenUninstallBtn"),
+      true
+    );
+    if (!ok) return;
+    try {
+      await api("/api/dictado/desinstalar", { method: "POST" });
+      dictadoDisponible = false;
+      actualizarBotonDictado(false);
+      await cargarEstado(false);
+      mostrarFeedback(t("dictadoUninstalledMsg"));
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    }
+  }
+
   const PAISES_POR_IDIOMA = {
     "es-AR": "Argentina",
     "es-BO": "Bolivia",
@@ -1256,7 +1535,9 @@
 
   const I18N_TEXTOS = {
     es: {
-      subtitle: "Puente de voz local para VB-Cable",
+      subtitle: "Escribe y habla por tu micrófono virtual",
+      tabVoces: "Voces",
+      tabClonar: "Clonar voz",
       estadoTab: "Estado",
       estadoOk: "Estado (OK)",
       estadoRevisar: "Estado (Revisar)",
@@ -1266,12 +1547,31 @@
       listoSeg: "Listo",
       reproduciendo: "Reproduciendo...",
       completado: "Completado",
-      modoTts: "Modo TTS activo (Qwen3 liberado de memoria).",
-      modoQwen: "Modo Qwen3-TTS activo.",
+      modoTts: "Voces listas",
+      modoQwen: "Clonar voz listo",
       btnHablar: "Hablar ↵",
       btnDetener: "Detener",
-      lblVozBase: "Voz base",
-      lblMicro: "Mi micrófono (mezcla hacia VB-Cable)",
+      btnProbarLocal: "Probar",
+      previsualizandoPrefix: "Probando en PC",
+      btnDictar: "Dictar",
+      btnDictarEscuchando: "Escuchando...",
+      btnDictarProc: "Transcribiendo...",
+      dictadoInstall: "Instalar dictado",
+      dictadoCancelInstall: "Cancelar instalación",
+      dictadoUninstall: "Desinstalar",
+      dictadoMissingMsg: "Dictado por voz no está instalado. Instálalo en la pestaña Estado.",
+      dictadoListeningMsg: "Escuchando y transcribiendo en vivo... pulsa de nuevo para finalizar.",
+      dictadoStopped: "Dictado detenido.",
+      dictadoInstallingMsg: "Instalando dictado por voz...",
+      dictadoCancelTitle: "¿Cancelar instalación de dictado?",
+      dictadoCancelMsg: "Se detendrá la descarga en curso y se eliminarán los archivos temporales.",
+      dictadoCancelledMsg: "Instalación de dictado cancelada y eliminada.",
+      dictadoReadyMsg: "¡Dictado por voz listo!",
+      dictadoUninstallTitle: "¿Desinstalar dictado por voz?",
+      dictadoUninstallMsg: "Se eliminará el módulo de dictado de tu equipo. Podrás volver a instalarlo cuando quieras.",
+      dictadoUninstalledMsg: "Dictado por voz desinstalado.",
+      lblVozBase: "Voz",
+      lblMicro: "Mi micrófono",
       micOff: "Desactivado (solo texto)",
       vbMissing: "VB-Cable no instalado",
       vbMissingHint: "Instala VB-Cable (CABLE Input) para usar el puente de micrófono",
@@ -1281,15 +1581,19 @@
       monitorOff: "Desactivado",
       winDefault: "Principal de Windows",
       lblVolumen: "Volumen",
-      qwenLabel: "Voz clonada (Qwen3-TTS 0.6B)",
-      qwenNoClips: "Sin clips en voces/",
+      qwenLabel: "Voz personalizada",
+      qwenNoClips: "Sin audios en voces/",
       qwenSelectClip: "Seleccionar un clip",
       qwenAbrir: "Abrir",
-      qwenHintOk: "Usa un clip limpio de 3–15 s (.wav o .mp3) en voces/",
-      qwenHintMissing: "Requiere instalación opcional desde la pestaña Estado",
-      qwenRefLbl: "Transcripción exacta del clip (opcional — mejora el acento)",
-      qwenAgregarTxt: "Agregar texto del clip",
-      qwenMissingBanner: "Qwen3-TTS no está instalado. Para habilitarlo debes instalar Qwen3 desde la pestaña Estado.",
+      qwenHintOk: "Usa un audio limpio de 3–15 s (.wav o .mp3) en voces/.",
+      qwenHintMissing: "Requiere instalación opcional en la pestaña Estado.",
+      qwenRefLbl: "Texto exacto del audio (opcional — mejora el acento)",
+      qwenAgregarTxt: "Agregar texto del audio",
+      qwenAutoTxt: "Auto-transcribir",
+      qwenAutoProc: "Transcribiendo audio...",
+      qwenAutoOk: "Texto del audio guardado (mejor acento activo).",
+      qwenAutoVacio: "No se detectó voz clara en el audio.",
+      qwenMissingBanner: "La clonación de voz no está instalada. Puedes instalarla desde la pestaña Estado.",
       qwenIrEstado: "Ir a Estado",
       historialTitulo: "Historial",
       historialHint: "Clic para cargar en la caja de texto.",
@@ -1302,6 +1606,8 @@
       cfgSecComp: "Comportamiento",
       cfgTopLbl: "Siempre en primer plano",
       cfgTopDesc: "Mantiene la ventana visible encima de juegos u otras apps",
+      cfgAutoSpeakLbl: "Hablar al terminar de dictar",
+      cfgAutoSpeakDesc: "Envía automáticamente la frase al detener el dictado (Alt+D)",
       cfgLangLbl: "Idioma / Language",
       cfgLangDesc: "Cambia el idioma principal de la interfaz",
       cfgDicLbl: "Diccionario de pronunciación",
@@ -1310,7 +1616,7 @@
       cfgAtajoDesc: "Enfoca VozChat desde cualquier juego o app",
       cfgSecFiles: "Archivos y mantenimiento",
       cfgVocesLbl: "Carpeta de voces",
-      cfgVocesDesc: "Clips de Qwen3 (.wav/.mp3) y modelos offline",
+      cfgVocesDesc: "Audios de voces personalizadas (.wav/.mp3)",
       cfgVocesBtn: "Abrir voces/",
       cfgCacheLbl: "Caché de audio",
       cfgCacheDesc: "Libera audios guardados en disco y memoria",
@@ -1321,15 +1627,15 @@
       ayuda1T: "Configura Discord o tu juego (una sola vez):",
       ayuda1D: "En los ajustes de voz, elige <code>CABLE Output</code> como tu micrófono de entrada.",
       ayuda2T: "Escribe y habla al instante:",
-      ayuda2D: "Escribe en la caja y presiona <code>Enter</code>. En las frases rápidas, haz clic para hablar al tiro o <code>Shift+Clic</code> para solo copiarlas en la caja.",
+      ayuda2D: "Escribe y presiona <code>Enter</code> para hablar, o pulsa <code>Probar</code> para escucharlo solo en tus audífonos antes de enviarlo. En frases rápidas, clic habla al instante y <code>Shift+Clic</code> solo la copia en la caja.",
       ayuda3T: "Atajos cómodos mientras juegas:",
-      ayuda3D: "Usa <code>Ctrl+Shift+Espacio</code> para traer VozChat al frente y <code>Esc</code> para detener el audio al momento.",
+      ayuda3D: "<code>Ctrl+Shift+Espacio</code> enfoca VozChat, <code>Alt+D</code> inicia/detiene el dictado por voz y <code>Esc</code> detiene el audio al momento.",
       estadoTitulo: "Panel de estado y diagnóstico",
       estadoDesc: "Verifica que VB-Cable, la salida de audio y los motores de voz funcionen bien.",
       btnProbar: "Probar sonido",
       btnRevisar: "Revisar de nuevo",
       lblNivelPrueba: "Nivel de prueba",
-      vramTitulo: "GPU y selector de motor",
+      vramTitulo: "Rendimiento y modo de voz",
       dicTitulo: "Diccionario de pronunciación",
       dicDesc: "Palabras clave que se reemplazan automáticamente al hablar (sin alterar tu historial).",
       dicListTitulo: "Reglas activas",
@@ -1338,37 +1644,38 @@
       btnGuardar: "Guardar",
       btnCancelar: "Cancelar",
       filtroTodos: "Todos",
+      vramTtsTitle: "Voces rápidas",
       vramTtsMeta: "No requiere GPU · ~0.5 s",
-      vramQwenStdTitle: "Qwen3 Estándar",
+      vramQwenStdTitle: "Clonación Estándar",
       vramQwenStdMeta: "Mín. 4 GB VRAM · ~10–25 s",
-      vramQwenFastTitle: "Qwen3 Rápido",
+      vramQwenFastTitle: "Clonación Rápida",
       vramQwenFastMeta: "Mín. 6 GB VRAM · ~1–3 s",
       badgeActive: "Activo",
       badgeAvailable: "Disponible",
       badgeNotInstalled: "Sin instalar",
       badgeReq4: "Requiere 4 GB",
       badgeReq6: "Requiere 6 GB",
-      qwenInstall: "Instalar Qwen3",
+      qwenInstall: "Instalar clonación",
       qwenCancelInstall: "Cancelar instalación",
-      qwenUpdateRec: "Actualizar Qwen3 (recomendado)",
+      qwenUpdateRec: "Actualizar (recomendado)",
       qwenUpToDate: "Última versión",
-      qwenUninstall: "Desinstalar Qwen3",
-      qwenCancelTitle: "¿Cancelar instalación de Qwen3?",
-      qwenCancelMsg: "Se detendrá la descarga en curso y se eliminarán de inmediato los archivos preinstalados en .venv-qwen.",
+      qwenUninstall: "Desinstalar",
+      qwenCancelTitle: "¿Cancelar instalación?",
+      qwenCancelMsg: "Se detendrá la descarga en curso y se eliminarán los archivos temporales.",
       qwenCancelBtn: "Sí, cancelar",
-      qwenUninstallTitle: "¿Desinstalar Qwen3-TTS?",
-      qwenUninstallMsg: "Se eliminará la carpeta .venv-qwen de tu equipo. Podrás volver a instalarla cuando quieras.",
+      qwenUninstallTitle: "¿Desinstalar clonación de voz?",
+      qwenUninstallMsg: "Se eliminará el módulo de clonación de tu equipo. Podrás volver a instalarlo cuando quieras.",
       qwenUninstallBtn: "Sí, desinstalar",
-      switchTtsTitle: "¿Cambiar a TTS?",
-      switchTtsMsg: "Se detendrá el proceso de Qwen3-TTS y se liberará la memoria VRAM de la GPU.",
-      switchTtsPanelMsg: "Se detendrá el motor Qwen3 actual y se liberará la VRAM ocupada en tu GPU.",
-      switchStdTitle: "¿Cambiar a Qwen3 Estándar?",
-      switchStdMsg: "Esto detendrá el motor actual y cargará Qwen3 Estándar en tu GPU (puede tardar ~15 s).",
-      switchFastTitle: "¿Cambiar a Qwen3 Rápido?",
-      switchFastMsg: "Esto detendrá el motor actual y cargará Qwen3 Rápido con CUDA Graphs en tu GPU (puede tardar ~20 s).",
-      switchDefaultTitle: "¿Cambiar de motor?",
-      switchDefaultMsg: "¿Estás seguro de que quieres cambiar el motor de voz?",
-      switchFeedback: "Cambiando motor...",
+      switchTtsTitle: "¿Cambiar a Voces rápidas?",
+      switchTtsMsg: "Se detendrá la clonación de voz y se liberará la memoria de tu tarjeta gráfica.",
+      switchTtsPanelMsg: "Se detendrá la clonación actual y se liberará la memoria de tu tarjeta gráfica.",
+      switchStdTitle: "¿Cambiar a Clonación Estándar?",
+      switchStdMsg: "Esto detendrá el modo actual y cargará Clonación Estándar en tu tarjeta gráfica (puede tardar ~15 s).",
+      switchFastTitle: "¿Cambiar a Clonación Rápida?",
+      switchFastMsg: "Esto detendrá el modo actual y cargará Clonación Rápida en tu tarjeta gráfica (puede tardar ~20 s).",
+      switchDefaultTitle: "¿Cambiar modo de voz?",
+      switchDefaultMsg: "¿Estás seguro de que quieres cambiar el modo de voz?",
+      switchFeedback: "Cambiando modo...",
       btnSwitchConfirm: "Sí, cambiar",
       closeAppTitle: "¿Cerrar VozChat?",
       closeAppMsg: "Se detendrá el puente de voz y se cerrará la aplicación.",
@@ -1384,7 +1691,9 @@
       cacheClearedMsg: "Caché limpiada ({n} archivos eliminados).",
     },
     en: {
-      subtitle: "Local voice bridge for VB-Cable",
+      subtitle: "Type and speak through your virtual mic",
+      tabVoces: "Voices",
+      tabClonar: "Clone voice",
       estadoTab: "Status",
       estadoOk: "Status (OK)",
       estadoRevisar: "Status (Check)",
@@ -1394,12 +1703,31 @@
       listoSeg: "Done",
       reproduciendo: "Playing...",
       completado: "Completed",
-      modoTts: "Standard TTS mode active (Qwen3 unloaded).",
-      modoQwen: "Qwen3-TTS mode active.",
+      modoTts: "Voices ready",
+      modoQwen: "Voice clone ready",
       btnHablar: "Speak ↵",
       btnDetener: "Stop",
-      lblVozBase: "Base voice",
-      lblMicro: "My microphone (mix to VB-Cable)",
+      btnProbarLocal: "Preview",
+      previsualizandoPrefix: "Previewing locally",
+      btnDictar: "Dictate",
+      btnDictarEscuchando: "Listening...",
+      btnDictarProc: "Transcribing...",
+      dictadoInstall: "Install dictation",
+      dictadoCancelInstall: "Cancel installation",
+      dictadoUninstall: "Uninstall",
+      dictadoMissingMsg: "Voice dictation is not installed. Install it from the Status tab.",
+      dictadoListeningMsg: "Listening and transcribing live... click again to finish.",
+      dictadoStopped: "Dictation stopped.",
+      dictadoInstallingMsg: "Installing voice dictation...",
+      dictadoCancelTitle: "Cancel dictation installation?",
+      dictadoCancelMsg: "The download will stop and temporary files will be removed.",
+      dictadoCancelledMsg: "Dictation installation cancelled and removed.",
+      dictadoReadyMsg: "Voice dictation ready!",
+      dictadoUninstallTitle: "Uninstall voice dictation?",
+      dictadoUninstallMsg: "The dictation module will be removed. You can reinstall it anytime.",
+      dictadoUninstalledMsg: "Voice dictation uninstalled.",
+      lblVozBase: "Voice",
+      lblMicro: "My microphone",
       micOff: "Disabled (text only)",
       vbMissing: "VB-Cable not installed",
       vbMissingHint: "Install VB-Cable (CABLE Input) to mix your microphone",
@@ -1409,15 +1737,19 @@
       monitorOff: "Disabled",
       winDefault: "Windows Default",
       lblVolumen: "Volume",
-      qwenLabel: "Cloned voice (Qwen3-TTS 0.6B)",
+      qwenLabel: "Custom voice",
       qwenNoClips: "No clips in voces/",
       qwenSelectClip: "Select a clip",
       qwenAbrir: "Open",
-      qwenHintOk: "Use a clean 3–15 s (.wav or .mp3) clip in voces/",
-      qwenHintMissing: "Requires optional install from the Status tab",
-      qwenRefLbl: "Exact clip transcript (optional — improves accent)",
+      qwenHintOk: "Use a clean 3–15 s audio (.wav or .mp3) in voces/.",
+      qwenHintMissing: "Requires optional install from the Status tab.",
+      qwenRefLbl: "Exact clip text (optional — improves accent)",
       qwenAgregarTxt: "Add clip text",
-      qwenMissingBanner: "Qwen3-TTS is not installed. Install Qwen3 from the Status tab to enable it.",
+      qwenAutoTxt: "Auto-transcribe",
+      qwenAutoProc: "Transcribing audio...",
+      qwenAutoOk: "Clip text saved (improved accent active).",
+      qwenAutoVacio: "No clear speech detected in clip.",
+      qwenMissingBanner: "Voice cloning is not installed. You can install it from the Status tab.",
       qwenIrEstado: "Go to Status",
       historialTitulo: "History",
       historialHint: "Click to load into the text box.",
@@ -1430,6 +1762,8 @@
       cfgSecComp: "Behavior",
       cfgTopLbl: "Always on top",
       cfgTopDesc: "Keep the window visible above games or other apps",
+      cfgAutoSpeakLbl: "Speak when dictation finishes",
+      cfgAutoSpeakDesc: "Automatically sends the phrase when dictation stops (Alt+D)",
       cfgLangLbl: "Language / Idioma",
       cfgLangDesc: "Change the main interface language",
       cfgDicLbl: "Pronunciation dictionary",
@@ -1438,7 +1772,7 @@
       cfgAtajoDesc: "Focus VozChat from any game or app",
       cfgSecFiles: "Files & maintenance",
       cfgVocesLbl: "Voices folder",
-      cfgVocesDesc: "Qwen3 clips (.wav/.mp3) and offline models",
+      cfgVocesDesc: "Custom voice clips (.wav/.mp3)",
       cfgVocesBtn: "Open voces/",
       cfgCacheLbl: "Audio cache",
       cfgCacheDesc: "Free saved audio from disk and memory",
@@ -1449,15 +1783,15 @@
       ayuda1T: "Set up Discord or your game (once):",
       ayuda1D: "In voice settings, choose <code>CABLE Output</code> as your input microphone.",
       ayuda2T: "Type and speak instantly:",
-      ayuda2D: "Type in the box and press <code>Enter</code>. Click quick phrases to speak right away, or <code>Shift+Click</code> to just load them.",
+      ayuda2D: "Type and press <code>Enter</code> to speak, or click <code>Preview</code> to hear it only on your headphones before sending. Click quick phrases to speak, or <code>Shift+Click</code> to load.",
       ayuda3T: "Handy shortcuts while gaming:",
-      ayuda3D: "Use <code>Ctrl+Shift+Space</code> to bring VozChat to the front and <code>Esc</code> to stop audio immediately.",
+      ayuda3D: "<code>Ctrl+Shift+Space</code> focuses VozChat, <code>Alt+D</code> toggles voice dictation, and <code>Esc</code> stops audio immediately.",
       estadoTitulo: "Status & Diagnostics",
       estadoDesc: "Verify that VB-Cable, audio output, and voice engines work properly.",
       btnProbar: "Test sound",
       btnRevisar: "Check again",
       lblNivelPrueba: "Test level",
-      vramTitulo: "GPU & Engine Selector",
+      vramTitulo: "Performance & voice mode",
       dicTitulo: "Pronunciation dictionary",
       dicDesc: "Keywords automatically replaced before speaking (your history stays unchanged).",
       dicListTitulo: "Active rules",
@@ -1466,37 +1800,38 @@
       btnGuardar: "Save",
       btnCancelar: "Cancel",
       filtroTodos: "All",
+      vramTtsTitle: "Fast voices",
       vramTtsMeta: "No GPU required · ~0.5 s",
-      vramQwenStdTitle: "Qwen3 Standard",
+      vramQwenStdTitle: "Standard Cloning",
       vramQwenStdMeta: "Min. 4 GB VRAM · ~10–25 s",
-      vramQwenFastTitle: "Qwen3 Fast",
+      vramQwenFastTitle: "Fast Cloning",
       vramQwenFastMeta: "Min. 6 GB VRAM · ~1–3 s",
       badgeActive: "Active",
       badgeAvailable: "Available",
       badgeNotInstalled: "Not installed",
       badgeReq4: "Requires 4 GB",
       badgeReq6: "Requires 6 GB",
-      qwenInstall: "Install Qwen3",
+      qwenInstall: "Install cloning",
       qwenCancelInstall: "Cancel installation",
-      qwenUpdateRec: "Update Qwen3 (recommended)",
+      qwenUpdateRec: "Update (recommended)",
       qwenUpToDate: "Up to date",
-      qwenUninstall: "Uninstall Qwen3",
-      qwenCancelTitle: "Cancel Qwen3 installation?",
-      qwenCancelMsg: "The ongoing download will stop and preinstalled files in .venv-qwen will be removed immediately.",
+      qwenUninstall: "Uninstall",
+      qwenCancelTitle: "Cancel installation?",
+      qwenCancelMsg: "The ongoing download will stop and temporary files will be removed.",
       qwenCancelBtn: "Yes, cancel",
-      qwenUninstallTitle: "Uninstall Qwen3-TTS?",
-      qwenUninstallMsg: "The .venv-qwen folder will be removed from your computer. You can reinstall it anytime.",
+      qwenUninstallTitle: "Uninstall voice cloning?",
+      qwenUninstallMsg: "The cloning module will be removed from your computer. You can reinstall it anytime.",
       qwenUninstallBtn: "Yes, uninstall",
-      switchTtsTitle: "Switch to TTS?",
-      switchTtsMsg: "The Qwen3-TTS process will stop and GPU VRAM will be freed.",
-      switchTtsPanelMsg: "The current Qwen3 engine will stop and GPU VRAM will be freed.",
-      switchStdTitle: "Switch to Qwen3 Standard?",
-      switchStdMsg: "This will stop the current engine and load Qwen3 Standard on your GPU (may take ~15 s).",
-      switchFastTitle: "Switch to Qwen3 Fast?",
-      switchFastMsg: "This will stop the current engine and load Qwen3 Fast with CUDA Graphs on your GPU (may take ~20 s).",
-      switchDefaultTitle: "Switch engine?",
-      switchDefaultMsg: "Are you sure you want to switch the voice engine?",
-      switchFeedback: "Switching engine...",
+      switchTtsTitle: "Switch to Fast voices?",
+      switchTtsMsg: "Voice cloning will stop and your graphics card memory will be freed.",
+      switchTtsPanelMsg: "Voice cloning will stop and your graphics card memory will be freed.",
+      switchStdTitle: "Switch to Standard Cloning?",
+      switchStdMsg: "This will stop the current mode and load Standard Cloning on your graphics card (may take ~15 s).",
+      switchFastTitle: "Switch to Fast Cloning?",
+      switchFastMsg: "This will stop the current mode and load Fast Cloning on your graphics card (may take ~20 s).",
+      switchDefaultTitle: "Switch voice mode?",
+      switchDefaultMsg: "Are you sure you want to switch the voice mode?",
+      switchFeedback: "Switching mode...",
       btnSwitchConfirm: "Yes, switch",
       closeAppTitle: "Quit VozChat?",
       closeAppMsg: "The voice bridge will stop and the app will close.",
@@ -1555,12 +1890,16 @@
       if (el) el.textContent = val;
     };
     set(".subtitle", t("subtitle"));
+    set(tabTts?.querySelector("span"), t("tabVoces"));
+    set(tabQwen?.querySelector("span"), t("tabClonar"));
     if (textoInput) textoInput.placeholder = t("placeholderTexto");
     if (synthProgressWrap && !synthProgressWrap.classList.contains("is-active")) {
       set(synthProgressLabel, t("listoHablar"));
     }
     set(btnHablar?.querySelector("span"), t("btnHablar"));
     set(btnDetener?.querySelector("span"), t("btnDetener"));
+    set(btnPrevisualizar?.querySelector("span"), t("btnProbarLocal"));
+    actualizarBotonDictado(dictadoActivo, false);
     set("#lbl-voz-base", t("lblVozBase"));
     set('label[for="select-microfono"]', t("lblMicro"));
     set('label[for="select-monitor"]', t("lblMonitor"));
@@ -1572,6 +1911,8 @@
     set(btnAbrirVocesQwen, t("qwenAbrir"));
     set('label[for="input-qwen-ref-text"]', t("qwenRefLbl"));
     set(btnAgregarQwenTxt, t("qwenAgregarTxt"));
+    set(btnAutoQwenTxt, t("qwenAutoTxt"));
+    set(btnAutoQwenEditor, t("qwenAutoTxt"));
     set(btnEditarQwenTxt, t("btnEditar"));
     set(btnGuardarQwenTxt, t("btnGuardar"));
     set(btnCancelarQwenTxt, t("btnCancelar"));
@@ -1593,6 +1934,8 @@
     if (secTitles[1]) secTitles[1].textContent = t("cfgSecFiles");
     set('label[for="chk-siempre-visible"]', t("cfgTopLbl"));
     set('label[for="chk-siempre-visible"] + .cfg-desc', t("cfgTopDesc"));
+    set("#lbl-cfg-autospeak", t("cfgAutoSpeakLbl"));
+    set("#desc-cfg-autospeak", t("cfgAutoSpeakDesc"));
     set("#lbl-cfg-idioma", t("cfgLangLbl"));
     set("#desc-cfg-idioma", t("cfgLangDesc"));
     set("#lbl-cfg-diccionario", t("cfgDicLbl"));
@@ -1601,15 +1944,10 @@
     set(btnCfgDiccionario, `${t("btnEditar")} (${nReglas})`);
     set("#lbl-cfg-atajo", t("cfgAtajoLbl"));
     set("#desc-cfg-atajo", t("cfgAtajoDesc"));
-    const cfgRows = document.querySelectorAll("#modal-config .cfg-row");
-    if (cfgRows[4]) {
-      set(cfgRows[4].querySelector(".cfg-label"), t("cfgVocesLbl"));
-      set(cfgRows[4].querySelector(".cfg-desc"), t("cfgVocesDesc"));
-    }
-    if (cfgRows[5]) {
-      set(cfgRows[5].querySelector(".cfg-label"), t("cfgCacheLbl"));
-      set(cfgRows[5].querySelector(".cfg-desc"), t("cfgCacheDesc"));
-    }
+    set("#lbl-cfg-voces", t("cfgVocesLbl"));
+    set("#desc-cfg-voces", t("cfgVocesDesc"));
+    set("#lbl-cfg-cache", t("cfgCacheLbl"));
+    set("#desc-cfg-cache", t("cfgCacheDesc"));
     set(btnCfgVoces, t("cfgVocesBtn"));
     set(btnLimpiarCache, t("cfgCacheBtn"));
     set(btnCfgMinimizar, t("cfgMin"));
@@ -1641,6 +1979,7 @@
     set("#panel-estado .meter-label", t("lblNivelPrueba"));
     set("#vram-panel .vram-title", t("vramTitulo"));
     set("#select-filtro-voces option[value='todos']", t("filtroTodos"));
+    set("#card-motor-tts .motor-card-title span:last-child", t("vramTtsTitle"));
     set("#card-motor-tts .motor-card-meta", t("vramTtsMeta"));
     set("#card-motor-qwen-std .motor-card-title span:last-child", t("vramQwenStdTitle"));
     set("#card-motor-qwen-std .motor-card-meta", t("vramQwenStdMeta"));
@@ -1770,6 +2109,9 @@
     if (cfgVersion && data.version) {
       cfgVersion.textContent = `v${data.version}`;
     }
+    if (data.dictado) {
+      dictadoDisponible = Boolean(data.dictado.disponible);
+    }
     if (data.qwen_actualizacion) {
       qwenActualizacion = data.qwen_actualizacion;
     }
@@ -1781,6 +2123,8 @@
     rangeVolumen.value = String(volPct);
     valVolumen.textContent = `${volPct}%`;
     chkSiempreVisible.checked = Boolean(data.config.siempre_visible);
+    hablarAlDictar = Boolean(data.config.hablar_al_dictar);
+    if (chkHablarAlDictar) chkHablarAlDictar.checked = hablarAlDictar;
     badgeAtajo.classList.toggle("activo", Boolean(data.config.atajo_activo));
 
     frasesRapidas = data.frases_rapidas || [];
@@ -1904,6 +2248,82 @@
     }
   });
 
+  async function previsualizarTexto() {
+    if (modoActual === "qwen" && !qwenDisponibleActual) {
+      mostrarFeedback("No tienes instalado Qwen3-TTS. Revisa Estado para instalarlo.", true);
+      return;
+    }
+    if (modoActual === "qwen" && !selectQwen.value) {
+      const sinClips = selectQwen.options.length <= 1;
+      mostrarFeedback(
+        sinClips
+          ? "Agrega un clip (.wav o .mp3) de 3–15 s en voces/ usando el botón Abrir."
+          : "Selecciona un clip de voz antes de probar.",
+        true
+      );
+      return;
+    }
+    const texto = textoInput.value.trim();
+    if (!texto) {
+      mostrarFeedback("Escribe un mensaje antes de probar.", true);
+      return;
+    }
+
+    if (hablarAbortController) {
+      hablarAbortController.abort();
+    }
+    const controller = new AbortController();
+    hablarAbortController = controller;
+    const inicioMs = performance.now();
+    clearInterval(timerPollingCola);
+    timerPollingCola = null;
+    iniciarBarraProgreso();
+    if (btnPrevisualizar) btnPrevisualizar.disabled = true;
+
+    try {
+      mostrarFeedback("Preparando vista previa...");
+      const data = await api("/api/previsualizar", {
+        method: "POST",
+        body: JSON.stringify({ texto }),
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || data.cancelado) {
+        return;
+      }
+      const tiempoS = typeof data.tiempo_s === "number"
+        ? data.tiempo_s
+        : (performance.now() - inicioMs) / 1000;
+      if (!data.desde_cache && tiempoS > 0.05) {
+        ultimoTiempoMotor[claveMotorEstimacion()] = tiempoS;
+      }
+      const tiempoTexto = tiempoS.toFixed(1);
+      const origen = data.desde_cache ? t("origenCache") : "";
+      const motor = data.motor === "piper" ? " [Piper offline]" : "";
+      const destino = data.dispositivo ? ` · ${data.dispositivo}` : "";
+      mostrarFeedback(`${t("previsualizandoPrefix")}${motor}${origen}${destino} (${tiempoTexto} s)`);
+      finalizarBarraProgreso(t("reproduciendo"), 100, `100% · ${tiempoTexto} s`, 0);
+      iniciarPollingCola(tiempoTexto);
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        return;
+      }
+      ocultarBarraProgreso();
+      mostrarFeedback(err.message, true);
+    } finally {
+      if (hablarAbortController === controller) {
+        hablarAbortController = null;
+      }
+      if (btnPrevisualizar) btnPrevisualizar.disabled = false;
+      actualizarBloqueoQwenEnVista();
+    }
+  }
+
+  if (btnDictar) {
+    btnDictar.addEventListener("click", () => alternarDictado());
+  }
+  if (btnPrevisualizar) {
+    btnPrevisualizar.addEventListener("click", () => previsualizarTexto());
+  }
   btnHablar.addEventListener("click", () => enviarTexto());
   btnDetener.addEventListener("click", async () => {
     if (hablarAbortController) {
@@ -1973,6 +2393,16 @@
       body: JSON.stringify({ siempre_visible: chkSiempreVisible.checked }),
     });
   });
+
+  if (chkHablarAlDictar) {
+    chkHablarAlDictar.addEventListener("change", async () => {
+      hablarAlDictar = chkHablarAlDictar.checked;
+      await api("/api/config", {
+        method: "POST",
+        body: JSON.stringify({ hablar_al_dictar: hablarAlDictar }),
+      });
+    });
+  }
 
   selectVoz.addEventListener("change", async () => {
     await api("/api/config", {
@@ -2111,6 +2541,49 @@
       editandoRefQwen = false;
       actualizarVistaRefQwen();
     });
+  }
+
+  async function autoTranscribirClipQwen() {
+    const nombre = selectQwen.value;
+    if (!nombre) {
+      mostrarFeedback("Seleccione la voz clonada.", true);
+      return;
+    }
+    const botones = [btnAutoQwenTxt, btnAutoQwenEditor].filter(Boolean);
+    for (const b of botones) {
+      b.disabled = true;
+      b.textContent = t("qwenAutoProc");
+    }
+    try {
+      const res = await api("/api/qwen/auto-transcribir", {
+        method: "POST",
+        body: JSON.stringify({ nombre_voz: nombre }),
+      });
+      const texto = (res.ref_text || "").trim();
+      if (texto) {
+        qwenRefTexts[nombre] = texto;
+        if (inputQwenRefText) inputQwenRefText.value = texto;
+        editandoRefQwen = false;
+        await cargarEstado(false);
+        mostrarFeedback(t("qwenAutoOk"));
+      } else {
+        mostrarFeedback(t("qwenAutoVacio"), true);
+      }
+    } catch (err) {
+      mostrarFeedback(err.message, true);
+    } finally {
+      for (const b of botones) {
+        b.disabled = false;
+        b.textContent = t("qwenAutoTxt");
+      }
+    }
+  }
+
+  if (btnAutoQwenTxt) {
+    btnAutoQwenTxt.addEventListener("click", () => autoTranscribirClipQwen());
+  }
+  if (btnAutoQwenEditor) {
+    btnAutoQwenEditor.addEventListener("click", () => autoTranscribirClipQwen());
   }
 
   if (btnGuardarQwenTxt) {
@@ -2597,6 +3070,20 @@
         return;
       }
       atraparFocoEnModal(modalDiccionario, ev);
+      return;
+    }
+    if (
+      ev.altKey
+      && !ev.ctrlKey
+      && !ev.metaKey
+      && (ev.key === "d" || ev.key === "D")
+      && modalConfig?.classList.contains("hidden")
+      && modalAyuda?.classList.contains("hidden")
+      && modalDiccionario?.classList.contains("hidden")
+      && modalMotor?.classList.contains("hidden")
+    ) {
+      ev.preventDefault();
+      alternarDictado();
       return;
     }
     if (

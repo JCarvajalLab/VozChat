@@ -8,6 +8,7 @@ if ($LASTEXITCODE -ne 0) {
 
 if (Test-Path "dist\VozChat.exe") {
     Copy-Item "instalar_qwen.bat" "dist\instalar_qwen.bat" -Force
+    Copy-Item "instalar_dictado.bat" "dist\instalar_dictado.bat" -Force
     Write-Host "Compilación lista: dist\VozChat.exe" -ForegroundColor Green
 } else {
     Write-Error "No se generó dist\VozChat.exe"

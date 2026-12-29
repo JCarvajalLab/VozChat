@@ -7,18 +7,19 @@
 
 ## 1. Estado actual
 
-- **Versión actual:** `v1.4.0` (Diccionario personal de pronunciación, idioma ES/EN, filtro multiidioma de voces y Python 3.11 portátil con `uv.exe`) integrada en `develop`.
+- **Versión actual:** `v1.5.0` (Dictado por voz offline `faster-whisper`, botón **Dictar**, tarjeta en **Estado** e instalador inteligente con detección de GPU/RAM) en rama `feature/v1.5-dictado-e-instalador`.
 - **Repositorio:** `JCarvajalLab/VozChat` (público, licencia MIT, releases publicados hasta `v1.3.0`, `v1.4.0` integrado en `develop`).
 - **Ramas activas:**
   - `main` (producción, contiene `v1.3.0`).
   - `develop` (integración, contiene hasta `v1.4.0`).
+  - `feature/v1.5-dictado-e-instalador` (nueva iteración con Dictado Whisper e instalador inteligente).
 - **Qué funciona hoy:**
   - **Puente mezclador Micrófono + TTS (`vozchat/audio/mezclador.py`):** captura micrófono físico (`listar_dispositivos_entrada`, filtrando `CABLE Output` y wrappers como `"Controlador primario de captura de sonido"`) y lo mezcla en vivo con el audio sintetizado hacia `CABLE Input` (`_BLOQUE_FRAMES = 1024`, `_LATENCIA_STREAM = 0.06`, cola acotada a ~120 ms), con botón **Silenciar micro**, altímetro en vivo (`GET /api/microfono/nivel`) y monitoreo sin eco.
   - **Clonación de voz opcional Qwen3-TTS 0.6B (`vozchat/tts/qwen.py`, `_qwen_worker.py`):** worker GPU persistente en `.venv-qwen` con soporte dual `--engine faster` (`faster-qwen3-tts` con CUDA Graphs, mín. `6 GB` VRAM, ~1–3 s por frase) y `--engine standard` (`qwen-tts`, mín. `4 GB` VRAM), precalentamiento en segundo plano, parámetros de estabilidad global (`temperature=0.45`, `top_p=0.85`, `repetition_penalty=1.1`, `non_streaming_mode=True`), caché de `create_voice_clone_prompt`, división por oraciones, modo **ICL** editable desde la UI (`POST /api/qwen/ref-text` → `.txt`), validación de VRAM (`detectar_gpu_vram`, `validar_motor_qwen`) e instalador/desinstalador desde **Estado** (`instalar_qwen.bat`).
   - **Interfaz en 3 pestañas (`TTS` | `Qwen3` | `Estado`):** ventana `980×780` sin marco (`frameless=True`) con icono oficial (`vozchat.ico`), fuentes locales `Space Grotesk` + `Plus Jakarta Sans`, menú de **Configuración (`⚙️`)** (siempre en primer plano, idioma próximamente, limpiar caché, salir directo) y **Cerrar (`✕`)** con confirmación; barra fija de progreso (`% · s`) con cancelación real, panel VRAM `0`–`12 GB` (incluyendo detección de GPUs AMD/Intel sin CUDA), animación paso a paso en **Revisar de nuevo** y bloqueo de controles en **Qwen3** cuando aún no está instalado.
   - **Ejecutable portable `dist/VozChat.exe`** (~48 MB base sin consola `960x750`), con rutas portables (`vozchat/rutas.py`: `voces/`, `cache/`, `.venv-qwen/`).
   - **Escritura, accesibilidad y diagnóstico:** barra de sugerencias ortográficas offline (`vozchat/ortografia.py`), historial que recarga la frase en la caja, botones **Abrir** / **↻**, detección en vivo al pulsar *Revisar de nuevo*, README bilingüe (`README.md` + `README.es.md`).
-  - **Suite completa:** 71/71 pruebas automatizadas (`pytest`) en verde y `pip-audit` sin vulnerabilidades.
+  - **Suite completa:** 77/77 pruebas automatizadas (`pytest`) en verde y `pip-audit` sin vulnerabilidades.
 
 ---
 
@@ -44,6 +45,16 @@
 ---
 
 ## 4. Registro cronológico de cambios
+
+### [2026-12-28] Iteración v1.5.0 — Dictado offline (`faster-whisper`) e instalador inteligente
+- **Qué se hizo:**
+  - **Dictado por voz offline (`vozchat/audio/_whisper_worker.py`, `vozchat/audio/dictado.py`, `vozchat/rutas.py`):** worker persistente aislado en `.venv-whisper` (`faster-whisper` modelo `small`, CPU `int8`), segmentación automática por pausas (VAD RMS), énfasis conservador si se habla fuerte y reutilización de audio vía tap en `MezcladorMicrofono` (silenciando el mic real durante el dictado para evitar doble voz en Discord).
+  - **API y diagnóstico (`vozchat/diagnostico.py`, `vozchat/servidor.py`):** fila **Dictado por voz (Whisper)** en **Estado** y endpoints protegidos (`/api/dictado/estado`, `iniciar`, `detener`, `instalar`, `cancelar-instalacion`, `progreso`, `desinstalar`).
+  - **Interfaz web (`vozchat/web/`):** botón **Dictar** junto a la caja de texto (con pulso activo e i18n ES/EN) y botones **Instalar / Cancelar / Desinstalar** con barra de progreso en **Estado**.
+  - **Instalador inteligente (`instalar_dictado.bat`, `VozChat.spec`, `scripts/compilar_exe.ps1`, `scripts/vozchat.iss`):** Dictado por voz instalado de forma obligatoria (sin botón *Desinstalar* en **Estado**, priorizando `.tools\uv.exe` con Python 3.11 aislado e idempotente), registro en vivo (`TNewMemo`) y barra `0%–100%` sin ventana CMD, aviso de internet requerida, detección automática de RAM (`GlobalMemoryStatusEx`) y GPU NVIDIA (`Sysnative\nvidia-smi.exe`) para pre-marcar/bloquear **Qwen3-TTS** (`>= 4 GB VRAM`), requisitos mínimos visibles y pantalla de mantenimiento (**Actualizar/Reparar** o **Desinstalar**).
+  - **Cierre funcional `v1.5.0` (pendiente de prueba humana antes de push/PR):** `__version__ = "1.5.0"`, botón **Probar** (`POST /api/previsualizar`, salida exclusiva a audífonos/parlantes locales compartiendo caché SHA-256 sin tocar VB-Cable ni historial), **Auto-transcribir** clip `.wav`/`.mp3` en Qwen3 (`POST /api/qwen/auto-transcribir`), atajo `Alt+D` para dictar, switch persistente **Hablar al terminar de dictar** en Configuración, y `README.md` / `README.es.md` actualizados.
+  - **Validación:** 85/85 `pytest` en verde, worker real `.venv-whisper` verificado (`EXIT: 0`) y `pip-audit` sin vulnerabilidades.
+  - **Corrección posterior (dictado híbrido en vivo + UTF-8 + vocabulario gamer):** se blindó `stdout` JSON con `PYTHONUTF8=1` y `ensure_ascii=True`, se corrigió `_remuestrear_mono` (48 kHz), se añadió auto-ganancia, vista previa en vivo cada ~1.3 s (`beam_size=1`) con pasada final limpia (`beam_size=2`), pausas preservadas (`min_silence_duration_ms=1200`) y boost de vocabulario gamer + reglas de `diccionario.json` en `initial_prompt`.
 
 ### [2026-12-10] Iteración v1.4.0 — Diccionario personal, idiomas ES/EN, filtro multiidioma y `uv` portátil
 - **Qué se hizo:**

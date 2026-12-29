@@ -54,6 +54,8 @@ class MezcladorMicrofono:
         self._tts_volumen: float = 1.0
         self._tts_obtener_volumen: Callable[[], float] | None = None
         self._tts_evento: threading.Event | None = None
+        self._tap_dictado: Callable[[np.ndarray, int], None] | None = None
+        self._tap_lock = threading.Lock()
 
     def esta_activo(self) -> bool:
         """Indica si el puente de micrófono está abierto."""
@@ -80,6 +82,14 @@ class MezcladorMicrofono:
                 self._mic_residual = _VACIO_ESTEREO
         return self._silenciado
 
+    def establecer_tap_dictado(
+        self,
+        callback: Callable[[np.ndarray, int], None] | None,
+    ) -> None:
+        """Registra un receptor temporal de audio crudo del micrófono para dictado."""
+        with self._tap_lock:
+            self._tap_dictado = callback
+
     def _callback_entrada(
         self,
         indata: np.ndarray,
@@ -87,11 +97,21 @@ class MezcladorMicrofono:
         _time_info: Any,
         _status: Any,
     ) -> None:
-        if self._silenciado or indata is None or len(indata) == 0:
+        if indata is None or len(indata) == 0:
             self._nivel_mic = 0.0
             return
         datos = np.asarray(indata, dtype=np.float32)
         mono = datos[:, 0] if datos.ndim > 1 else datos
+        with self._tap_lock:
+            tap = self._tap_dictado
+        if tap is not None:
+            try:
+                tap(mono.copy(), self._frecuencia_entrada)
+            except Exception:  # noqa: BLE001
+                pass
+        if self._silenciado:
+            self._nivel_mic = 0.0
+            return
         rms = float(np.sqrt(np.mean(np.square(mono))))
         pico = float(np.max(np.abs(mono)))
         self._nivel_mic = min(1.0, max(rms * 4.5, pico * 0.9))
