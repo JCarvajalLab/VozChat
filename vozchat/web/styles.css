@@ -591,12 +591,12 @@ input:focus-visible {
 }
 
 .feedback-msg {
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   color: var(--teal);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
   line-height: 1.3;
 }
 

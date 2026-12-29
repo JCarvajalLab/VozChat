@@ -179,11 +179,11 @@ def ejecutar_diagnostico(
             items.append(
                 ItemDiagnostico(
                     id="microfono",
-                    titulo=tx("Puente de micrófono", "Microphone bridge"),
+                    titulo=tx("Tu micrófono", "Your microphone"),
                     estado="info",
                     mensaje=tx(
-                        f"Silenciado ({microfono_nombre}); solo sale TTS por VB-Cable.",
-                        f"Muted ({microfono_nombre}); only TTS goes to VB-Cable.",
+                        f"Silenciado ({microfono_nombre}); solo sale texto por VB-Cable.",
+                        f"Muted ({microfono_nombre}); only typed voice goes to VB-Cable.",
                     ),
                 )
             )
@@ -191,11 +191,11 @@ def ejecutar_diagnostico(
             items.append(
                 ItemDiagnostico(
                     id="microfono",
-                    titulo=tx("Puente de micrófono", "Microphone bridge"),
+                    titulo=tx("Tu micrófono", "Your microphone"),
                     estado="verde",
                     mensaje=tx(
-                        f"Activo ({microfono_nombre} + TTS → VB-Cable).",
-                        f"Active ({microfono_nombre} + TTS → VB-Cable).",
+                        f"Activo ({microfono_nombre} + texto → VB-Cable).",
+                        f"Active ({microfono_nombre} + text → VB-Cable).",
                     ),
                 )
             )
@@ -203,7 +203,7 @@ def ejecutar_diagnostico(
         items.append(
             ItemDiagnostico(
                 id="microfono",
-                titulo=tx("Puente de micrófono", "Microphone bridge"),
+                titulo=tx("Tu micrófono", "Your microphone"),
                 estado="neutro",
                 mensaje=tx("Desactivado (solo texto)", "Disabled (text only)"),
             )
@@ -237,11 +237,11 @@ def ejecutar_diagnostico(
         items.append(
             ItemDiagnostico(
                 id="qwen",
-                titulo=tx("Voces clonadas (Qwen3-TTS)", "Cloned voices (Qwen3-TTS)"),
+                titulo=tx("Clonación de voz", "Voice cloning"),
                 estado="verde",
                 mensaje=tx(
-                    f"{len(qwen_voces)} clip(s) listos en voces/.",
-                    f"{len(qwen_voces)} clip(s) ready in voces/.",
+                    f"{len(qwen_voces)} voz(ces) listas en voces/.",
+                    f"{len(qwen_voces)} voice(s) ready in voces/.",
                 ),
                 accion="desinstalar_qwen",
             )
@@ -250,11 +250,11 @@ def ejecutar_diagnostico(
         items.append(
             ItemDiagnostico(
                 id="qwen",
-                titulo=tx("Voces clonadas (Qwen3-TTS)", "Cloned voices (Qwen3-TTS)"),
+                titulo=tx("Clonación de voz", "Voice cloning"),
                 estado="info",
                 mensaje=tx(
-                    "Qwen3 instalado. Agrega un clip .wav/.mp3 en voces/.",
-                    "Qwen3 installed. Add a .wav/.mp3 clip in voces/.",
+                    "Instalado. Agrega un audio .wav/.mp3 en voces/.",
+                    "Installed. Add a .wav/.mp3 clip in voces/.",
                 ),
                 accion="desinstalar_qwen",
             )
@@ -263,11 +263,11 @@ def ejecutar_diagnostico(
         items.append(
             ItemDiagnostico(
                 id="qwen",
-                titulo=tx("Voces clonadas (Qwen3-TTS)", "Cloned voices (Qwen3-TTS)"),
+                titulo=tx("Clonación de voz", "Voice cloning"),
                 estado="amarillo",
                 mensaje=tx(
-                    "Qwen3-TTS no instalado (opcional, requiere GPU NVIDIA >= 4 GB VRAM).",
-                    "Qwen3-TTS not installed (optional, requires NVIDIA GPU >= 4 GB VRAM).",
+                    "No instalado (opcional, requiere GPU NVIDIA >= 4 GB VRAM).",
+                    "Not installed (optional, requires NVIDIA GPU >= 4 GB VRAM).",
                 ),
                 accion="descargar_qwen_bat",
                 url="/api/qwen/descargar-instalador",
@@ -276,29 +276,22 @@ def ejecutar_diagnostico(
 
     info_dictado = dictado_info or {}
     dictado_ok = bool(info_dictado.get("disponible", False))
-    dictado_modelo = str(info_dictado.get("modelo", "small"))
     if dictado_ok:
         items.append(
             ItemDiagnostico(
                 id="dictado",
-                titulo=tx("Dictado por voz (Whisper)", "Voice dictation (Whisper)"),
+                titulo=tx("Dictado por voz", "Voice dictation"),
                 estado="verde",
-                mensaje=tx(
-                    f"Listo (modelo {dictado_modelo} · CPU int8).",
-                    f"Ready ({dictado_modelo} model · CPU int8).",
-                ),
+                mensaje=tx("Listo para usar.", "Ready to use."),
             )
         )
     else:
         items.append(
             ItemDiagnostico(
                 id="dictado",
-                titulo=tx("Dictado por voz (Whisper)", "Voice dictation (Whisper)"),
+                titulo=tx("Dictado por voz", "Voice dictation"),
                 estado="amarillo",
-                mensaje=tx(
-                    "No instalado (~300 MB en CPU).",
-                    "Not installed (~300 MB on CPU).",
-                ),
+                mensaje=tx("No instalado (~300 MB).", "Not installed (~300 MB)."),
                 accion="instalar_dictado",
             )
         )
